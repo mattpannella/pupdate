@@ -212,5 +212,17 @@
         "enabled": false,
         "one_time": true,
         "complete": false
-    }
+    },
+    {
+        "name": "bertrandom.Traders",
+        "type": "core_specific_archive",
+        "archive_name": "traders_pocket",
+        "files": [
+          "traders_data.bin",
+          "traders_fw.bin"
+        ],
+        "enabled": false,
+        "one_time": true,
+        "complete": false
+    }    
 ]
