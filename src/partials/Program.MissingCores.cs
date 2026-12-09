@@ -5,7 +5,7 @@ namespace Pannella;
 
 internal static partial class Program
 {
-    // Longer lists of new cores are summarised instead of printed or paged through.
+    // Longer lists of new cores are summarised instead of printed.
     private const int NEW_CORES_LIST_LIMIT = 15;
 
     private static void CheckForMissingCores(bool enableMissingCores, bool useTui = false)
@@ -53,15 +53,6 @@ internal static partial class Program
                     if (enableMissingCores)
                     {
                         ServiceHelper.SettingsService.Save();
-                    }
-                    else if (ServiceHelper.SettingsService.GetMissingCores().Count > NEW_CORES_LIST_LIMIT)
-                    {
-                        int count = ServiceHelper.SettingsService.GetMissingCores().Count;
-
-                        ServiceHelper.SettingsService.DisableMissingCores();
-                        ServiceHelper.SettingsService.Save();
-                        Console.WriteLine($"{count} new cores are available. They're turned off for now; " +
-                                          "turn on the ones you want in Select Cores (the Cores tab in the full-screen UI).");
                     }
                     else
                     {
