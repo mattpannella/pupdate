@@ -136,6 +136,7 @@ public sealed class SettingsTab : FrameView
         AddToggle(nameof(Config.use_tui));
         AddToggle(nameof(Config.show_menu_descriptions));
         AddToggle(nameof(Config.auto_install_updates));
+        AddToggle(nameof(Config.submit_usage_data));
 
         AddGroup("Advanced");
         AddToggle(nameof(Config.use_local_pocket_extras));

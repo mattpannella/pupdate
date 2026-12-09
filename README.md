@@ -42,6 +42,10 @@ On a fresh install pupdate asks which cores you want instead of listing every on
 
 When more than a handful of new cores appear later, pupdate leaves them off and tells you how many there are, instead of listing them all.
 
+### Usage stats
+
+The first time you open the menu, pupdate tells you that it will share your recently played cores and games, and you can say no. If you agree, every launch sends your Pocket's `System/recent.bin`, unchanged, together with its modified time, to the openFPGA cores usage stats. Nothing else is sent, and no account or ID is attached. Command-line runs send it too, but only after you've answered the notice. You can switch it on or off at any time with the **Share recently played cores and games** setting.
+
 ---
 
 ## What Pupdate does (overview)
@@ -322,6 +326,7 @@ Toggles exposed in the **Settings** menu (stored in `pupdate_settings.json`):
 | Hide and uninstall Analogizer core variants | Hides Analogizer-specific core variants |
 | Hide and uninstall AI-generated cores (Experimental) | Hides and (during Update All) uninstalls cores whose AI score exceeds your threshold. Toggle this on, then set the cutoff with **Settings → Set AI Filter Threshold** (see [AI-generated core filter](#ai-generated-core-filter-experimental)). Cores not included in the report are left alone. |
 | Download files in concurrent chunks | Splits downloads into parallel HTTP range requests for faster transfers on bandwidth-limited servers like archive.org; falls back to a single connection when the server doesn't support ranges (default on). Tune the parallelism with `config.download_chunk_count` |
+| Share recently played cores and games with openFPGA usage stats | Sends your Pocket's `System/recent.bin` to the openFPGA cores usage stats on each launch (see [Usage stats](#usage-stats)). On by default once you've answered the first-launch notice |
 
 Game & Watch (and other **core-specific** archives) are enabled in the `archives` array in JSON, not via a separate Settings row.
 

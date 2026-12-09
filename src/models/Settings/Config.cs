@@ -82,6 +82,12 @@ public class Config
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
     public bool ui_prompt_completed { get; set; } = false;
 
+    [Description("Share recently played cores and games with openFPGA usage stats")]
+    public bool submit_usage_data { get; set; } = true;
+
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool usage_prompt_completed { get; set; } = false;
+
     [Description("Adds a description element to the video.json display modes (non-breaking)")]
     public bool add_display_mode_description_to_video_json { get; set; } = false;
 
