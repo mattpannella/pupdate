@@ -465,6 +465,15 @@ public class PluginService : Base, IPluginService
         }
         catch (Exception ex)
         {
+            try
+            {
+                DrainLogs();
+            }
+            catch
+            {
+
+            }
+
             WriteMessage($"Plugin error: {ex.Message}");
             return PluginRunResult.Failed;
         }
