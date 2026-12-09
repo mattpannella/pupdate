@@ -100,7 +100,7 @@ public static class TuiApp
         TuiHost.Invoke(() => pane.SetProgress(fraction, bytesPerSecond));
     }
 
-    public static void Run(CoreUpdaterService coreUpdaterService, bool checkPluginUpdates = true)
+    public static void Run(CoreUpdaterService coreUpdaterService, bool checkPluginUpdates = true, bool askUsageConsent = false)
     {
         // ConfigurationManager must be enabled before the application instance is created so the
         // library themes are loaded when the driver initializes.
@@ -159,6 +159,16 @@ public static class TuiApp
             TuiHost.Invoke(() =>
             {
                 SupportModal.Show();
+
+                if (askUsageConsent)
+                {
+                    bool share = Terminal.Gui.Views.MessageBox.Query(TuiHost.App, "Usage Stats",
+                        Program.USAGE_CONSENT_MESSAGE, "_Share", "_Don't share") != 1;
+
+                    Program.ApplyUsageConsent(share);
+                    Program.SubmitUsageReport();
+                }
+
                 FirstRunDialog.ShowIfNeeded();
 
                 // Only started when there's something to do: a background job expands the status pane.

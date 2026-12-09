@@ -93,8 +93,16 @@ internal static partial class Program
 
             bool useTui = ResolveInteractiveUi(parserResult.Value);
 
+            bool usageConsentNeeded = UsageConsentNeeded(parserResult.Value);
+
+            if (usageConsentNeeded && !useTui)
+                PromptForUsageConsentInConsole();
+
             if (useTui && WindowsTerminalRelauncher.TryRelaunch(args))
                 return;
+
+            if (parserResult.Value is not UpdateSelfOptions)
+                SubmitUsageReport();
 
             ServiceHelper.InteractiveTui = useTui;
 
@@ -359,7 +367,7 @@ internal static partial class Program
 
                     if (useTui)
                     {
-                        TuiApp.Run(coreUpdaterService, checkPluginUpdates);
+                        TuiApp.Run(coreUpdaterService, checkPluginUpdates, usageConsentNeeded);
                     }
                     else
                     {

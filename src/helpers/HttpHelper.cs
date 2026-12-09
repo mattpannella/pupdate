@@ -338,6 +338,18 @@ public class HttpHelper
         this.loggedIn = true;
     }
 
+    public HttpStatusCode PostBytes(string uri, byte[] body, string contentType, TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        using var content = new ByteArrayContent(body);
+
+        content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+
+        using var response = this.client.PostAsync(uri, content, cts.Token).GetAwaiter().GetResult();
+
+        return response.StatusCode;
+    }
+
     // ReSharper disable once InconsistentNaming
     public string GetHTML(string uri, bool allowRedirect = true)
     {
