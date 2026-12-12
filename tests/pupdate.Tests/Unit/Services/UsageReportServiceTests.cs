@@ -5,6 +5,7 @@ using Pannella.Services;
 
 namespace Pannella.Tests.Unit.Services;
 
+[Collection("CommunityApi")]
 public class UsageReportServiceTests
 {
     [Theory]

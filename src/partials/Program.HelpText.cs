@@ -28,6 +28,12 @@ Usage:
     -c, --core                The core you want to uninstall. Required
     -a, --assets              Delete the core specific Assets folder. ex: Assets/{platform}/{corename}
 
+  rate                     Rate a core, or show its rating
+    -p, --path                Absolute path to install location
+    -c, --core                The core to rate. Required
+    -s, --stars               Your rating, 1 to 5. Laeave blank to show the core's rating
+        --withdraw            Withdraw your rating
+
   assets                   Run the asset downloader
     -p, --path                Absolute path to install location
     -c, --core                The core you want to download assets for.
