@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Pannella.Helpers;
+using Pannella.Services;
 using Pannella.Models.OpenFPGA_Cores_Inventory.V3;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -15,7 +16,11 @@ public sealed class CoresTab : FrameView
 {
     private static readonly string[] NewCoreLabels = { "Ask for each", "Install automatically", "Skip" };
     private const string DetailsGlyph = "[view]";
+    private const string RateGlyph = "[rate]";
     private const string OnHeader = " ";
+    private static readonly string[] SortLabels = { " Default ", " Core ", " Platform ", " Category ", " Rating ", " Players " };
+
+    private enum SortKey { Default, Core, Platform, Category, Rating, Players }
 
     private static string CheckedGlyph => Glyphs.CheckStateChecked.ToString();
     private static string UncheckedGlyph => Glyphs.CheckStateUnChecked.ToString();
@@ -26,6 +31,7 @@ public sealed class CoresTab : FrameView
     private readonly TextField filterField;
     private readonly DropDownList categoryDropdown;
     private readonly DropDownList platformDropdown;
+    private readonly DropDownList sortDropdown;
     private readonly TableView table;
 
     private IReadOnlyList<Core> cores = Array.Empty<Core>();
@@ -41,9 +47,13 @@ public sealed class CoresTab : FrameView
     private string query = string.Empty;
     private bool dirty;
     private bool loading;
+    private SortKey sortKey = SortKey.Default;
+    private bool sortDescending;
+    private string[] columnHeaders = Array.Empty<string>();
 
     private int onColIndex;
     private int detailsColIndex;
+    private int ratingColIndex;
 
     public CoresTab(TuiContext context)
     {
@@ -100,7 +110,28 @@ public sealed class CoresTab : FrameView
             }
         };
 
-        hintLabel = new Label { X = Pos.Right(filterField) + 2, Y = 2, Width = Dim.Fill(1) };
+        var sortLabel = new Label { X = Pos.Right(filterField) + 3, Y = 2, Text = "Sort:" };
+        sortDropdown = new DropDownList { X = Pos.Right(sortLabel) + 1, Y = 2, Width = 14 };
+        sortDropdown.KeyBindings.Remove(Key.CursorUp);
+        sortDropdown.KeyBindings.Remove(Key.CursorDown);
+        sortDropdown.Source = new ListWrapper<string>(new ObservableCollection<string>(SortLabels));
+        sortDropdown.Value = SortLabels[0];
+        sortDropdown.ValueChanged += (_, _) =>
+        {
+            int index = Array.IndexOf(SortLabels, sortDropdown.Text);
+
+            if (loading || index < 0 || (SortKey)index == sortKey)
+            {
+                return;
+            }
+
+            sortKey = (SortKey)index;
+            sortDescending = false;
+            RebuildTable();
+            FocusTableSoon();
+        };
+
+        hintLabel = new Label { X = Pos.Right(sortDropdown) + 2, Y = 2, Width = Dim.Fill(1) };
 
         var categoryLabel = new Label { X = 1, Y = 4, Text = "Category:" };
         categoryDropdown = new DropDownList { X = Pos.Right(categoryLabel) + 1, Y = 4, Width = 26 };
@@ -160,7 +191,18 @@ public sealed class CoresTab : FrameView
             TuiApp.PostStatus("Reverted to saved core selection.");
         };
 
-        Add(newCoreLabel, newCoreSelector, filterLabel, filterField, hintLabel,
+        void OnCommunityData() => TuiHost.Invoke(() =>
+        {
+            if (!loading)
+            {
+                RebuildTable(keepSelection: true);
+            }
+        });
+
+        RatingsService.Updated += OnCommunityData;
+        UsageStatsService.Updated += OnCommunityData;
+
+        Add(newCoreLabel, newCoreSelector, filterLabel, filterField, sortLabel, sortDropdown, hintLabel,
             categoryLabel, categoryDropdown, platformLabel, platformDropdown,
             table, selectAll, clearAll, save, revert);
     }
@@ -245,8 +287,10 @@ public sealed class CoresTab : FrameView
         UpdateHint();
     }
 
-    private void RebuildTable()
+    private void RebuildTable(bool keepSelection = false)
     {
+        string selectedId = keepSelection && CurrentRow is { } current ? visible[current].id : null;
+
         visible.Clear();
 
         foreach (var core in cores)
@@ -264,30 +308,57 @@ public sealed class CoresTab : FrameView
             }
         }
 
+        SortVisible();
+
+        string coreHeader = Header("Core", SortKey.Core);
+        string platformHeader = Header("Platform", SortKey.Platform);
+        string categoryHeader = Header("Category", SortKey.Category);
+        string ratingHeader = Header("Rating", SortKey.Rating);
+        string playersHeader = Header("Players", SortKey.Players);
+
         var columns = new Dictionary<string, Func<Core, object>>
         {
             [OnHeader] = c => checkedIds.Contains(c.id) ? CheckedGlyph : UncheckedGlyph,
-            ["Core"] = c => CoreSelectorDialog.Label(c),
-            ["Platform"] = c => c.platform?.name ?? string.Empty,
-            ["Category"] = c => c.platform?.category ?? string.Empty,
+            [coreHeader] = c => CoreSelectorDialog.Label(c),
+            [platformHeader] = c => c.platform?.name ?? string.Empty,
+            [categoryHeader] = c => c.platform?.category ?? string.Empty,
+            [ratingHeader] = RatingCell,
+            [playersHeader] = c => UsageStatsService.Players(c.id) is > 0 and var n ? n.ToString() : string.Empty,
             ["Details"] = _ => DetailsGlyph
         };
 
         var source = new EnumerableTableSource<Core>(visible.ToList(), columns);
-        onColIndex = Array.IndexOf(source.ColumnNames, OnHeader);
-        detailsColIndex = Array.IndexOf(source.ColumnNames, "Details");
+        columnHeaders = source.ColumnNames;
+        onColIndex = Array.IndexOf(columnHeaders, OnHeader);
+        detailsColIndex = Array.IndexOf(columnHeaders, "Details");
+        ratingColIndex = Array.IndexOf(columnHeaders, ratingHeader);
 
         table.Style.ColumnStyles[onColIndex] = FixedColumn(5, Alignment.Center);
-        table.Style.ColumnStyles[Array.IndexOf(source.ColumnNames, "Core")] = FixedColumn(36);
-        table.Style.ColumnStyles[Array.IndexOf(source.ColumnNames, "Platform")] = FixedColumn(28);
-        table.Style.ColumnStyles[Array.IndexOf(source.ColumnNames, "Category")] = FixedColumn(13);
+        table.Style.ColumnStyles[Array.IndexOf(columnHeaders, coreHeader)] = FixedColumn(36);
+        table.Style.ColumnStyles[Array.IndexOf(columnHeaders, platformHeader)] = FixedColumn(24);
+        table.Style.ColumnStyles[Array.IndexOf(columnHeaders, categoryHeader)] = FixedColumn(13);
+        table.Style.ColumnStyles[ratingColIndex] = FixedColumn(12);
+        table.Style.ColumnStyles[Array.IndexOf(columnHeaders, playersHeader)] = FixedColumn(10, Alignment.End);
         table.Style.ColumnStyles[detailsColIndex] = FixedColumn(8);
 
         table.Table = source;
 
         if (visible.Count > 0)
         {
-            table.SetSelection(Math.Max(onColIndex, 0), 0, false);
+            int row = selectedId == null ? 0 : Math.Max(0, visible.FindIndex(c => c.id == selectedId));
+            table.SetSelection(Math.Max(onColIndex, 0), row, false);
+
+            if (selectedId != null)
+            {
+                int page = Math.Max(1, table.Viewport.Height - 1);
+
+                if (row < table.RowOffset || row >= table.RowOffset + page)
+                {
+                    table.RowOffset = Math.Max(0, row - page / 2);
+                }
+
+                table.EnsureValidScrollOffsets();
+            }
         }
 
         UpdateHint();
@@ -296,7 +367,7 @@ public sealed class CoresTab : FrameView
     private void UpdateHint()
     {
         string note = query.Length == 0
-            ? "Space toggles · Enter = info · / to filter"
+            ? "Space toggles · Enter = info · * = rate · / to filter"
             : $"{visible.Count}/{cores.Count} shown · Esc clears";
 
         hintLabel.Text = note + (dirty ? "   - unsaved changes" : string.Empty);
@@ -325,7 +396,18 @@ public sealed class CoresTab : FrameView
 
         var hit = table.ScreenToCell(pos.X, pos.Y, out int? header, out int? offsetX);
 
-        if (header != null || hit is not { } cell || cell.Y < 0 || cell.Y >= visible.Count)
+        if (header is { } column)
+        {
+            if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) && SortKeyFor(column) is { } key)
+            {
+                SortBy(key);
+                mouse.Handled = true;
+            }
+
+            return;
+        }
+
+        if (hit is not { } cell || cell.Y < 0 || cell.Y >= visible.Count)
         {
             return;
         }
@@ -342,6 +424,10 @@ public sealed class CoresTab : FrameView
         if (clickedView)
         {
             CoreDetailsModal.Show(visible[cell.Y]);
+        }
+        else if (cell.X == ratingColIndex)
+        {
+            RatingDialog.Show(visible[cell.Y]);
         }
         else
         {
@@ -378,6 +464,15 @@ public sealed class CoresTab : FrameView
                 filterField.Text = string.Empty;
                 key.Handled = true;
             }
+        }
+        else if (key.AsRune.Value == '*')
+        {
+            if (CurrentRow is { } row)
+            {
+                RatingDialog.Show(visible[row]);
+            }
+
+            key.Handled = true;
         }
         else if (key.AsRune.Value == '/')
         {
@@ -460,6 +555,109 @@ public sealed class CoresTab : FrameView
 
         TuiApp.PostStatus($"Core selection saved: {enabled} enabled, {disabled} disabled.");
     }
+
+    // The score, or "[rate]" so unrated cores still show where to click.
+    private static object RatingCell(Core core)
+    {
+        string text = RatingsText.Compact(core.id);
+
+        return text.Length > 0 || !RatingsService.Loaded || !RatingsService.CanRate(core) ? text : RateGlyph;
+    }
+
+    private void SortVisible()
+    {
+        Comparison<Core> compare = sortKey switch
+        {
+            SortKey.Core => (a, b) => CompareText(CoreSelectorDialog.Label(a), CoreSelectorDialog.Label(b)),
+            SortKey.Platform => (a, b) => CompareText(a.platform?.name, b.platform?.name),
+            SortKey.Category => (a, b) => CompareText(a.platform?.category, b.platform?.category),
+            SortKey.Rating => CompareRating,
+            SortKey.Players => (a, b) => UsageStatsService.Players(b.id).CompareTo(UsageStatsService.Players(a.id)),
+            _ => null
+        };
+
+        if (compare == null)
+        {
+            return;
+        }
+
+        // Stable, so ties keep the default order; unrated cores stay last either way.
+        var sorted = visible
+            .Select((core, index) => (core, index))
+            .OrderBy(x => x.core, Comparer<Core>.Create((a, b) =>
+            {
+                if (HasData(a) != HasData(b))
+                {
+                    return HasData(a) ? -1 : 1;
+                }
+
+                return sortDescending ? compare(b, a) : compare(a, b);
+            }))
+            .ThenBy(x => x.index)
+            .Select(x => x.core)
+            .ToList();
+
+        visible.Clear();
+        visible.AddRange(sorted);
+    }
+
+    // Cores without a rating or players sort last in those columns, whichever direction.
+    private bool HasData(Core core) => sortKey switch
+    {
+        SortKey.Rating => RatingsService.TryGetRating(core.id, out _, out _),
+        SortKey.Players => UsageStatsService.Players(core.id) > 0,
+        _ => true
+    };
+
+    // Highest rated first, then most ratings.
+    private static int CompareRating(Core a, Core b)
+    {
+        RatingsService.TryGetRating(a.id, out double scoreA, out int countA);
+        RatingsService.TryGetRating(b.id, out double scoreB, out int countB);
+
+        int byScore = scoreB.CompareTo(scoreA);
+
+        return byScore != 0 ? byScore : countB.CompareTo(countA);
+    }
+
+    private static int CompareText(string a, string b) =>
+        string.Compare(a ?? string.Empty, b ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+
+    private void SortBy(SortKey key)
+    {
+        sortDescending = key == sortKey && !sortDescending;
+        sortKey = key;
+
+        loading = true;
+        sortDropdown.Value = SortLabels[(int)key];
+        loading = false;
+
+        RebuildTable(keepSelection: true);
+    }
+
+    private SortKey? SortKeyFor(int column)
+    {
+        if (column < 0 || column >= columnHeaders.Length)
+        {
+            return null;
+        }
+
+        string name = columnHeaders[column].TrimEnd(' ', '▲', '▼');
+
+        return name switch
+        {
+            "Core" => SortKey.Core,
+            "Platform" => SortKey.Platform,
+            "Category" => SortKey.Category,
+            "Rating" => SortKey.Rating,
+            "Players" => SortKey.Players,
+            _ => null
+        };
+    }
+
+    // ▼ = highest/last first. Text sorts start A-Z (▲); rating and players start highest first (▼).
+    private string Header(string name, SortKey key) =>
+        sortKey == key ? $"{name} {((key is SortKey.Rating or SortKey.Players) != sortDescending ? "▼" : "▲")}" : name;
 
     private void FocusTableSoon() => TuiHost.Invoke(() => table.SetFocus());
 

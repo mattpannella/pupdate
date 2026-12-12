@@ -33,6 +33,7 @@ internal static partial class Program
         typeof(ValidateCoresOptions),
         typeof(PlatformsOptions),
         typeof(PluginsOptions),
+        typeof(RateOptions),
     };
 
     private static void Main(string[] args)
@@ -125,6 +126,12 @@ internal static partial class Program
             switch (parserResult.Value)
             {
                 case MenuOptions options:
+                    if (useTui)
+                    {
+                        RatingsService.LoadInBackground();
+                        UsageStatsService.LoadInBackground();
+                    }
+
                     if (!options.SkipUpdate)
                         CheckForUpdates(executableDirectory, false, args, ServiceHelper.SettingsService.Config.auto_install_updates);
                     else
@@ -156,6 +163,10 @@ internal static partial class Program
 
                 case PluginsOptions options:
                     RunPlugins(options);
+                    return;
+
+                case RateOptions options:
+                    RunRate(options);
                     return;
             }
 

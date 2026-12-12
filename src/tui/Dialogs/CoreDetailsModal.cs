@@ -4,6 +4,7 @@ using System.Linq;
 using Pannella.Helpers;
 using Pannella.Models.OpenFPGA_Cores_Inventory.V3;
 using Pannella.Services;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
@@ -30,6 +31,8 @@ public static class CoreDetailsModal
             Width = Dim.Percent(75),
             Height = Dim.Percent(80)
         };
+
+        dialog.HotKeySpecifier = TuiPrompts.NoHotKey;
 
         var body = new ScrollableBody { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
 
@@ -82,6 +85,11 @@ public static class CoreDetailsModal
         AddAiCheck(core.id, AddText);
         AddText(string.Empty);
 
+        if (AddPopularity(core, AddText))
+        {
+            AddText(string.Empty);
+        }
+
         if (repo != null && !string.IsNullOrEmpty(repo.owner) && !string.IsNullOrEmpty(repo.name))
         {
             AddText("GitHub repository:");
@@ -120,6 +128,18 @@ public static class CoreDetailsModal
             TuiHost.RequestStop();
         };
 
+        if (RatingsService.CanRate(core))
+        {
+            var rate = new Button { Text = "_Rate" };
+            rate.Accepting += (_, e) =>
+            {
+                e.Handled = true;
+                RatingDialog.Show(core);
+            };
+
+            dialog.AddButton(rate);
+        }
+
         dialog.AddButton(close);
 
         // Focus the body so up/down scroll it straight away instead of sitting on the Close button.
@@ -131,6 +151,49 @@ public static class CoreDetailsModal
 
         TuiHost.Run(dialog);
     }
+
+    private static bool AddPopularity(Core core, Action<string> addText)
+    {
+        if (core.repository == null || !UsageStatsService.Loaded)
+        {
+            return false;
+        }
+
+        string platformId = UsageStatsService.Get(core.id)?.platform_id ?? core.platform_id;
+        string platform = core.platform?.name ?? platformId;
+        var ranked = UsageStatsService.ForPlatform(platformId);
+        var mine = UsageStatsService.Get(core.id);
+
+        addText("Popularity (players in the last 90 days):");
+        addText(mine == null
+            ? "  No players reported yet"
+            : $"  {Players(mine.players)} · {Percent(mine.share)} of {platform} players");
+
+        if (ranked.Count == 0 || (ranked.Count == 1 && mine != null))
+        {
+            return true;
+        }
+
+        const int barWidth = 12;
+        int max = Math.Max(1, ranked.Max(entry => entry.Usage.players));
+        int width = ranked.Max(entry => entry.CoreId.Length);
+
+        addText($"  {platform} cores:");
+
+        foreach (var (coreId, usage) in ranked)
+        {
+            string bar = new string('█', Math.Max(1, (int)Math.Round((double)barWidth * usage.players / max)));
+            string marker = coreId == core.id ? "  (this core)" : string.Empty;
+
+            addText($"    {coreId.PadRight(width)}  {bar.PadRight(barWidth)} {usage.players,4} {Percent(usage.share),4}{marker}");
+        }
+
+        return true;
+    }
+
+    private static string Players(int n) => $"{n} {(n == 1 ? "player" : "players")}";
+
+    private static string Percent(double share) => $"{Math.Round(share * 100):0}%";
 
     // The openFPGA AI check report's findings for this core: the overall score against your
     // threshold, then each individual check with the evidence it recorded.

@@ -338,16 +338,36 @@ public class HttpHelper
         this.loggedIn = true;
     }
 
+    private static readonly ProductInfoHeaderValue APP_AGENT = new("pupdate", Program.VERSION);
+
     public HttpStatusCode PostBytes(string uri, byte[] body, string contentType, TimeSpan timeout)
     {
-        using var cts = new CancellationTokenSource(timeout);
-        using var content = new ByteArrayContent(body);
+        var content = new ByteArrayContent(body);
 
         content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
 
-        using var response = this.client.PostAsync(uri, content, cts.Token).GetAwaiter().GetResult();
+        return this.SendApp(HttpMethod.Post, uri, content, timeout).Status;
+    }
 
-        return response.StatusCode;
+    public (HttpStatusCode Status, string Body) GetApp(string uri, TimeSpan timeout) =>
+        this.SendApp(HttpMethod.Get, uri, null, timeout);
+
+    public (HttpStatusCode Status, string Body) PostJson(string uri, string json, TimeSpan timeout) =>
+        this.SendApp(HttpMethod.Post, uri, new StringContent(json, System.Text.Encoding.UTF8, "application/json"), timeout);
+
+    private (HttpStatusCode Status, string Body) SendApp(HttpMethod method, string uri, HttpContent content,
+        TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        using var request = new HttpRequestMessage(method, uri);
+
+        request.Content = content;
+        request.Headers.UserAgent.Add(APP_AGENT);
+
+        using var response = this.client.SendAsync(request, cts.Token).GetAwaiter().GetResult();
+        string body = response.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+
+        return (response.StatusCode, body);
     }
 
     // ReSharper disable once InconsistentNaming

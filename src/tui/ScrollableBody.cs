@@ -52,6 +52,11 @@ public sealed class ScrollableBody : View
         row.Width = Dim.Fill(2);
         row.Height = height;
 
+        if (row is Label or Link)
+        {
+            row.HotKeySpecifier = TuiPrompts.NoHotKey;
+        }
+
         Add(row);
 
         previous = row;

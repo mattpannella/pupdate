@@ -6,7 +6,7 @@ namespace Pannella.Services;
 
 internal static class UsageReportService
 {
-    internal static string USAGE_END_POINT = "https://openfpga-cores.mattpannella.workers.dev/usage";
+    internal static string USAGE_END_POINT = $"{ApiEndpoints.BASE}/usage";
 
     private static readonly TimeSpan TIMEOUT = TimeSpan.FromSeconds(10);
 
