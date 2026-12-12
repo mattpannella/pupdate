@@ -64,7 +64,10 @@ public sealed class ScrollableBody : View
     }
 
     /// <summary>Records how wide the widest row is, so horizontal content size is sane.</summary>
-    public void Measure(string text) => width = Math.Max(width, (text?.Length ?? 0) + 2);
+    public void Measure(string text) => width = Math.Max(width, (text?.Length ?? 0) + ROW_MARGIN);
+
+    // A row sits at X = 1 and leaves 2 columns on the right (AddRow), so content needs 3 more than the text.
+    private const int ROW_MARGIN = 3;
 
     /// <summary>Publishes the stacked height as the scrollable content size. Call once, after the
     /// last <see cref="AddRow"/>.</summary>
