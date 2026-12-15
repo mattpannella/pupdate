@@ -557,8 +557,6 @@ internal static partial class Program
                 Console.WriteLine();
                 Console.WriteLine(links);
             }
-
-            FunFacts();
         }
     }
 }

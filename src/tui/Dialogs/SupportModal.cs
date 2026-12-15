@@ -5,16 +5,15 @@ using Terminal.Gui.Views;
 namespace Pannella.TUI;
 
 /// <summary>
-/// Shown once at startup: the support/donation message that the classic menu pins at the top of its
-/// header (a randomly-picked installed core's funding links). URLs render as clickable
+/// Shown once at startup: the launch message that the classic menu anchors at the top of its header
+/// (Program.LAUNCH_MESSAGE when set, otherwise a randomly-picked installed core's funding links). URLs render as clickable
 /// <see cref="Link"/>s that open the default browser. Dismissed with Continue / Esc.
-/// No-op when no installed core advertises funding - there's nothing to show.
 /// </summary>
 public static class SupportModal
 {
     public static void Show()
     {
-        string sponsor = Program.GetRandomSponsorLinks();
+        string sponsor = Program.GetLaunchMessage();
 
         if (string.IsNullOrWhiteSpace(sponsor))
         {
@@ -23,7 +22,7 @@ public static class SupportModal
 
         var dialog = new Dialog
         {
-            Title = "Support the Developers",
+            Title = Program.GetLaunchMessageTitle(),
             Width = Dim.Percent(80),
             Height = Dim.Percent(55)
         };
