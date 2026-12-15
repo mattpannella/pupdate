@@ -126,30 +126,6 @@ internal static partial class Program
         Console.WriteLine();
     }
 
-    private static void FunFacts()
-    {
-        if (ServiceHelper.CoresService.InstalledCores.Count == 0)
-        {
-            return;
-        }
-
-        string[] sleepSupported = ServiceHelper.CoresService.InstalledCores
-            .Where(c => ServiceHelper.CoresService.ReadCoreJson(c.id).framework.sleep_supported)
-            .Select(c => c.id)
-            .ToArray();
-
-        if (sleepSupported.Any())
-        {
-            string list = string.Join(", ", sleepSupported);
-            string wrapped = Util.WordWrap(list, 75, "    ");
-
-            // Console.WriteLine();
-            Console.WriteLine("Fun fact! The ONLY cores that support save states and sleep are the following:");
-            Console.WriteLine(wrapped);
-            Console.WriteLine("Please don't bother the developers of the other cores about this feature. It's a lot\nof work and most likely will not be coming.");
-        }
-    }
-
     private static string GetSystemPlatform()
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
