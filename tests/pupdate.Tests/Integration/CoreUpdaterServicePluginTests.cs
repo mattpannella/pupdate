@@ -92,6 +92,9 @@ public class CoreUpdaterServicePluginTests : IDisposable
     {
         ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
 
+        // The app decides new cores before updating.
+        ServiceHelper.SettingsService.EnableMissingCores();
+
         var updater = new CoreUpdaterService(
             _fx.PocketDir,
             ServiceHelper.CoresService.Cores,

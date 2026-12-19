@@ -116,7 +116,7 @@ internal static partial class Program
 
             ServiceHelper.AttachSinks(statusSink, completeSink);
 
-            bool enableMissingCores = false;
+            bool skipNewCorePrompt = false;
 
             // The self-update must target the directory containing the running
             // pupdate binary, which is not necessarily the install path (-p) when
@@ -135,7 +135,7 @@ internal static partial class Program
                     if (!options.SkipUpdate)
                         CheckForUpdates(executableDirectory, false, args, ServiceHelper.SettingsService.Config.auto_install_updates);
                     else
-                        enableMissingCores = true;
+                        skipNewCorePrompt = true;
                     break;
 
                 case UpdateSelfOptions:
@@ -170,10 +170,7 @@ internal static partial class Program
                     return;
             }
 
-            // If we have any missing cores, handle them.
-            // If we're in Menu mode, show the core selector.
-            // If not, auto enable them.
-            CheckForMissingCores(enableMissingCores, useTui);
+            CheckForMissingCores(skipNewCorePrompt, useTui);
 
             CoreUpdaterService coreUpdaterService = new CoreUpdaterService(
                 ServiceHelper.UpdateDirectory,
