@@ -116,6 +116,11 @@ public class CoreUpdaterService : BaseProcess
 
         foreach (var core in this.cores.Where(core => ids == null || ids.Any(id => id == core.id)))
         {
+            if (this.settingsService.IsUndecidedNewCore(core.id))
+            {
+                continue;
+            }
+
             var coreSettings = this.settingsService.GetCoreSettings(core.id);
 
             try

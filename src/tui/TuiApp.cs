@@ -151,7 +151,7 @@ public static class TuiApp
             }
 
             // Startup sequence, in order once the main loop starts (a modal can't run before the loop
-            // exists): the support message, the fresh-install core choice, then the background
+            // exists): the support message, the fresh-install or new-cores choice, then the background
             // plugin work. Chained in one callback so the dialogs never stack on each other.
             bool migrations = ServiceHelper.SettingsService.Config.pending_plugin_migrations is { Count: > 0 };
             bool pluginUpdates = checkPluginUpdates && Program.PluginUpdateCheckDue();
@@ -170,6 +170,7 @@ public static class TuiApp
                 }
 
                 FirstRunDialog.ShowIfNeeded();
+                NewCoresDialog.ShowIfNeeded();
 
                 // Only started when there's something to do: a background job expands the status pane.
                 if (!migrations && !pluginUpdates)

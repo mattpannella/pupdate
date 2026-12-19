@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Newtonsoft.Json;
+using Pannella.Models.OpenFPGA_Cores_Inventory.V3;
 using Pannella.Models.Settings;
 using Pannella.Services;
 using Pannella.Tests.Fixtures;
@@ -107,6 +108,22 @@ public class SettingsServiceTests : IClassFixture<TempDirectoryFixture>
         string json = File.ReadAllText(Path.Combine(dir, "pupdate_settings.json"));
         json.Should().NotContain("unknown.core",
             "GetCoreSettings on an unknown core must NOT add it to core_settings");
+    }
+
+    [Fact]
+    public void GetCoreSettings_UndecidedNewCore_IsSkippedUntilChosen()
+    {
+        string dir = MakeScratchDir();
+        var svc = new SettingsService(dir, new List<Core> { new() { id = "a.one" }, new() { id = "a.two" } });
+
+        svc.IsUndecidedNewCore("a.one").Should().BeTrue();
+        svc.GetCoreSettings("a.one").skip.Should().BeTrue();
+
+        svc.EnableCore("a.one");
+
+        svc.IsUndecidedNewCore("a.one").Should().BeFalse();
+        svc.GetCoreSettings("a.one").skip.Should().BeFalse();
+        svc.IsUndecidedNewCore("a.two").Should().BeTrue();
     }
 
     [Fact]

@@ -82,6 +82,13 @@ public static class Util
 
     public static void CleanDir(string source, string path = "", bool preservePlatformsFolder = false, string platform = "")
     {
+        CleanDir(source, path, preservePlatformsFolder, platform, isRoot: true, inAssets: false);
+    }
+
+    // .mra files are kept under the zip's top-level Assets folder.
+    private static void CleanDir(string source, string path, bool preservePlatformsFolder, string platform,
+        bool isRoot, bool inAssets)
+    {
         // Clean up any bad directories (like Mac OS directories).
         foreach (var dir in BAD_DIRS)
         {
@@ -115,7 +122,7 @@ public static class Util
         }
 
         // Clean files.
-        var files = Directory.EnumerateFiles(source).Where(file => IsBadFile(Path.GetFileName(file)));
+        var files = Directory.EnumerateFiles(source).Where(file => IsBadFile(Path.GetFileName(file), inAssets));
 
         foreach (var file in files)
         {
@@ -134,13 +141,16 @@ public static class Util
 
         foreach (var dir in dirs)
         {
-            CleanDir(Path.Combine(source, Path.GetFileName(dir)));
+            string name = Path.GetFileName(dir);
+            bool assets = inAssets || (isRoot && name.Equals("Assets", StringComparison.OrdinalIgnoreCase));
+
+            CleanDir(Path.Combine(source, name), "", false, "", isRoot: false, inAssets: assets);
         }
     }
 
-    private static bool IsBadFile(string name)
+    private static bool IsBadFile(string name, bool inAssets)
     {
-        return name.StartsWith('.') || name.EndsWith(".mra") || name.EndsWith(".txt");
+        return name.StartsWith('.') || (!inAssets && name.EndsWith(".mra")) || name.EndsWith(".txt");
     }
 
     public static bool CompareChecksum(string filepath, string checksum, HashTypes type = HashTypes.CRC32)

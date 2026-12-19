@@ -189,8 +189,12 @@ public class SettingsService
     {
         return settings.core_settings.TryGetValue(name, out CoreSettings value)
             ? value
-            : new CoreSettings();
+            : new CoreSettings { skip = IsUndecidedNewCore(name) };
     }
+
+    // A new core the user hasn't chosen yet: treated as unselected, and left alone by the updater.
+    public bool IsUndecidedNewCore(string name) =>
+        !settings.core_settings.ContainsKey(name) && this.missingCores.Any(c => c.id == name);
 
     public IReadOnlyDictionary<string, PluginSettings> PluginSettings => settings.plugin_settings;
 

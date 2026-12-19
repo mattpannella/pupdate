@@ -185,6 +185,25 @@ public class UtilTests : IClassFixture<TempDirectoryFixture>
     }
 
     [Fact]
+    public void CleanDir_KeepsMraFilesUnderTopLevelAssets()
+    {
+        string scratch = Path.Combine(_temp.Path, "clean-mra-" + Guid.NewGuid().ToString("N"));
+        string mraDir = Path.Combine(scratch, "Assets", "jtcps1", "common", "mra");
+        Directory.CreateDirectory(mraDir);
+        Directory.CreateDirectory(Path.Combine(scratch, "Cores", "x.core", "Assets"));
+        File.WriteAllText(Path.Combine(mraDir, "game.mra"), "keep me");
+        File.WriteAllText(Path.Combine(mraDir, "notes.txt"), "remove me");
+        File.WriteAllText(Path.Combine(scratch, "Cores", "x.core", "Assets", "other.mra"), "remove me");
+
+        Util.CleanDir(scratch);
+
+        File.Exists(Path.Combine(mraDir, "game.mra")).Should().BeTrue();
+        File.Exists(Path.Combine(mraDir, "notes.txt")).Should().BeFalse();
+        File.Exists(Path.Combine(scratch, "Cores", "x.core", "Assets", "other.mra")).Should().BeFalse(
+            "only the zip's top-level Assets folder keeps .mra files");
+    }
+
+    [Fact]
     public void CleanDir_PreservesPlatformsFolder_WhenFlagSetAndExistingPlatformJsonPresent()
     {
         string source = Path.Combine(_temp.Path, "src-" + Guid.NewGuid().ToString("N"));

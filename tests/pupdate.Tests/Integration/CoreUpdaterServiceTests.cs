@@ -43,9 +43,14 @@ public class CoreUpdaterServiceTests : IDisposable
         _fx.Dispose();
     }
 
-    private (CoreUpdaterService updater, UpdateProcessCompleteEventArgs[] captured) BuildUpdater()
+    private (CoreUpdaterService updater, UpdateProcessCompleteEventArgs[] captured) BuildUpdater(
+        bool decideNewCores = true)
     {
         ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+
+        // The app decides new cores before updating.
+        if (decideNewCores)
+            ServiceHelper.SettingsService.EnableMissingCores();
 
         // Sanity-check the settings deserialized as expected (catches typos in fixture JSON
         // before we try to assert orchestration outcomes — see risk #6).
@@ -110,6 +115,23 @@ public class CoreUpdaterServiceTests : IDisposable
         captured[0]!.InstalledCores.Should().ContainSingle(c =>
             c["core"] == CoreId && c["version"] == Version && c["platform"] == PlatformName);
         captured[0]!.MissingLicenses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RunUpdates_UndecidedNewCore_IsLeftAlone()
+    {
+        string downloadUrl = StubCoreReleaseZipDownload();
+        var inventoryCore = OrchestrationFixture.BuildInventoryCore(
+            CoreId, PlatformId, Version, downloadUrl);
+        _fx.WriteInventory(new[] { inventoryCore }, new[] { BuildPlatform() });
+        _fx.WriteSettings();
+
+        var (updater, _) = BuildUpdater(decideNewCores: false);
+
+        updater.RunUpdates(new[] { CoreId });
+
+        Directory.Exists(Path.Combine(_fx.PocketDir, "Cores", CoreId)).Should().BeFalse();
+        _mock.Server.LogEntries.Should().BeEmpty();
     }
 
     [Fact]
