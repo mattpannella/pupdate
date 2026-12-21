@@ -399,7 +399,6 @@ public class PluginService : Base, IPluginService
             foreach (var allowed in descriptor.AllowedHosts)
                 manifest.AllowedHosts.Add(allowed);
 
-            manifest.Timeout = TimeSpan.FromMinutes(5);
             manifest.Config ??= new Dictionary<string, string>();
             manifest.Config["locale"] = GetLocale();
 
@@ -456,7 +455,6 @@ public class PluginService : Base, IPluginService
                 // to wind down, but the plugin may run cleanup / confirmation
                 // logic before returning Exit. Stay in the loop and keep
                 // responding to whatever it asks for until it returns Exit.
-                // The manifest Timeout is the backstop if a plugin misbehaves.
                 msg = CallPlugin(plugin, "handle_response", reply);
             }
 
