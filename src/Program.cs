@@ -373,6 +373,8 @@ internal static partial class Program
                 default:
                     bool checkPluginUpdates = parserResult.Value is not MenuOptions { SkipUpdate: true };
 
+                    _ = ServiceHelper.CoresService.Announcements;
+
                     if (useTui)
                     {
                         TuiApp.Run(coreUpdaterService, checkPluginUpdates, usageConsentNeeded);
@@ -386,6 +388,14 @@ internal static partial class Program
                             Console.WriteLine(message);
                             Console.WriteLine();
                         }, Console.WriteLine);
+
+                        if (HasUnsentPluginSuggestions())
+                        {
+                            OfferPluginSuggestions(message => AskYesNoQuestion(WrapText(message, 80)),
+                                slug => AskForPluginFoldersAfterInstall(slug, CLASSIC_FOLDERS_HINT),
+                                Console.WriteLine);
+                            shown = true;
+                        }
 
                         if (checkPluginUpdates)
                         {
