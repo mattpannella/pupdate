@@ -205,21 +205,67 @@ public class SettingsService
             : new PluginSettings();
     }
 
-    //disabling removes the entry so the settings file only lists plugins that actually auto-run.
+    // Entries only exist for plugins that auto-run or have assigned folders.
     public void SetPluginAutoRun(string directoryName, string repo, bool enabled, PluginPhase phase = PluginPhase.after)
     {
+        settings.plugin_settings.TryGetValue(directoryName, out PluginSettings existing);
+
         if (!enabled)
         {
-            settings.plugin_settings.Remove(directoryName);
+            if (existing == null)
+                return;
+
+            existing.run_on_update = false;
+            existing.phase = PluginPhase.after;
+            RemovePluginEntryIfEmpty(directoryName, existing);
             return;
         }
 
-        settings.plugin_settings[directoryName] = new PluginSettings
+        existing ??= new PluginSettings();
+        existing.repo = repo;
+        existing.run_on_update = true;
+        existing.phase = phase;
+        settings.plugin_settings[directoryName] = existing;
+    }
+
+    public string GetPluginPath(string directoryName, string name)
+    {
+        return GetPluginSettings(directoryName).paths?.GetValueOrDefault(name);
+    }
+
+    public void SetPluginPath(string directoryName, string name, string folder)
+    {
+        settings.plugin_settings.TryGetValue(directoryName, out PluginSettings existing);
+
+        if (string.IsNullOrWhiteSpace(folder))
         {
-            repo = repo,
-            run_on_update = true,
-            phase = phase
-        };
+            if (existing?.paths == null)
+                return;
+
+            existing.paths.Remove(name);
+
+            if (existing.paths.Count == 0)
+                existing.paths = null;
+
+            RemovePluginEntryIfEmpty(directoryName, existing);
+            return;
+        }
+
+        existing ??= new PluginSettings();
+        existing.paths ??= new Dictionary<string, string>();
+        existing.paths[name] = folder;
+        settings.plugin_settings[directoryName] = existing;
+    }
+
+    public void RemovePluginSettings(string directoryName)
+    {
+        settings.plugin_settings.Remove(directoryName);
+    }
+
+    private void RemovePluginEntryIfEmpty(string directoryName, PluginSettings entry)
+    {
+        if (!entry.run_on_update && entry.paths is not { Count: > 0 })
+            settings.plugin_settings.Remove(directoryName);
     }
 
     public void SyncRomsets()

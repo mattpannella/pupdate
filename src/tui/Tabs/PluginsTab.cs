@@ -3,12 +3,13 @@ using System.Linq;
 using Pannella.Helpers;
 using Pannella.Models.Plugins;
 using Pannella.Models.Settings;
+using Pannella.Services;
 
 namespace Pannella.TUI;
 
 /// <summary>
 /// Plugins tab. Dynamic: one row per installed plugin (Enter opens its menu: run, auto-run during
-/// Update All, check for update, uninstall) plus the add/update actions. Rebuilds after any change.
+/// Update All, folders, check for update, uninstall) plus the add/update actions. Rebuilds after any change.
 /// </summary>
 public sealed class PluginsTab : ActionMenuTab
 {
@@ -45,6 +46,9 @@ public sealed class PluginsTab : ActionMenuTab
 
     private static string AutoSuffix(PluginDescriptor plugin)
     {
+        if (!plugin.Supported)
+            return "  (needs a newer pupdate)";
+
         var settings = ServiceHelper.SettingsService.GetPluginSettings(plugin.DirectoryName);
 
         return settings.run_on_update ? $"  (runs {settings.phase} cores in Update All)" : string.Empty;
@@ -59,13 +63,109 @@ public sealed class PluginsTab : ActionMenuTab
 
     private void ShowPluginMenu(PluginDescriptor descriptor)
     {
-        SubMenuDialog.Show(descriptor.DisplayName, new (string, Action)[]
+        var items = new List<(string, Action)>
         {
-            ("Run now", () => PluginRunModal.Run(descriptor.DisplayName, () => ServiceHelper.PluginService.Run(descriptor))),
+            ("Run now", () => RunNow(descriptor)),
             ($"Run during Update All: {AutoRunState(descriptor)}", () => ConfigureAutoRun(descriptor)),
-            ("Check for update", () => CheckForUpdates(descriptor)),
-            ("Uninstall", () => UninstallPlugin(descriptor)),
-        });
+        };
+
+        if (descriptor.Paths.Count > 0)
+            items.Add(("Folders…", () => ConfigureFolders(descriptor)));
+
+        items.Add(("Check for update", () => CheckForUpdates(descriptor)));
+        items.Add(("Uninstall", () => UninstallPlugin(descriptor)));
+
+        SubMenuDialog.Show(descriptor.DisplayName, items.ToArray());
+    }
+
+    private void AfterInstall(bool installed, string repoSpec)
+    {
+        var descriptor = installed ? ServiceHelper.PluginService.FindByRepo(repoSpec) : null;
+
+        if (descriptor is { Paths.Count: > 0 })
+        {
+            Terminal.Gui.Views.MessageBox.Query(TuiHost.App, descriptor.DisplayName,
+                FoldersIntro(descriptor) + "\n\nCancel a folder to skip it.", "_OK");
+
+            foreach (string name in descriptor.Paths.Keys)
+                PromptForFolder(descriptor, name);
+        }
+
+        Rebuild();
+    }
+
+    private static string FoldersIntro(PluginDescriptor descriptor) =>
+        $"{descriptor.DisplayName} can use these folders on this computer:\n" +
+        string.Join("\n", descriptor.Paths.Select(p =>
+            $"  {p.Key}: {p.Value.Description} ({(p.Value.Required ? "required" : "optional")})")) +
+        $"\n\nYou can change them later in the Plugins tab: {descriptor.DisplayName} > Folders…";
+
+    private static void RunNow(PluginDescriptor descriptor)
+    {
+        var missing = PluginService.MissingRequiredPaths(descriptor);
+
+        if (missing.Count > 0)
+        {
+            Terminal.Gui.Views.MessageBox.Query(TuiHost.App, descriptor.DisplayName,
+                FoldersIntro(descriptor) + "\n\nThe required ones must be set before it can run.", "_OK");
+        }
+
+        foreach (string name in missing)
+        {
+            if (!PromptForFolder(descriptor, name))
+            {
+                TuiApp.PostStatus($"{descriptor.DisplayName} needs the '{name}' folder set before it can run.");
+                return;
+            }
+        }
+
+        PluginRunModal.Run(descriptor.DisplayName, () => ServiceHelper.PluginService.Run(descriptor));
+    }
+
+    private static void ConfigureFolders(PluginDescriptor descriptor)
+    {
+        while (true)
+        {
+            var names = descriptor.Paths.Keys.ToList();
+            int? index = SelectDialog.Show($"{descriptor.DisplayName} Folders", "Choose a folder to set or change:",
+                names.Select(name => Program.PluginPathLabel(descriptor, name)).ToList());
+
+            if (index == null)
+                return;
+
+            string name = names[index.Value];
+
+            if (ServiceHelper.SettingsService.GetPluginPath(descriptor.DirectoryName, name) == null)
+            {
+                PromptForFolder(descriptor, name);
+                continue;
+            }
+
+            int? action = SelectDialog.Show($"{descriptor.DisplayName}: {name}", Program.PluginPathLabel(descriptor, name),
+                new[] { "Choose a different folder…", "Clear it" });
+
+            if (action == 0)
+                PromptForFolder(descriptor, name);
+            else if (action == 1)
+                TuiApp.PostStatus(Program.AssignPluginFolder(descriptor, name, null));
+        }
+    }
+
+    // Returns true when a valid folder was saved.
+    private static bool PromptForFolder(PluginDescriptor descriptor, string name)
+    {
+        var spec = descriptor.Paths[name];
+        string folder = FolderPickerDialog.Show(
+            $"{descriptor.DisplayName}: {name} - {spec.Description} " +
+            $"({(spec.Required ? "required" : "optional")}, {(spec.ReadWrite ? "read/write" : "read-only")})",
+            ServiceHelper.SettingsService.GetPluginPath(descriptor.DirectoryName, name));
+
+        if (folder == null)
+            return false;
+
+        TuiApp.PostStatus(Program.AssignPluginFolder(descriptor, name, folder));
+
+        return Program.ResolveFolderInput(folder) != null;
     }
 
     private void BrowseCatalog()
@@ -127,8 +227,8 @@ public sealed class PluginsTab : ActionMenuTab
         Context.RunBackground(null, () =>
         {
             TuiApp.PostStatus($"Installing plugin {selected.Slug}...");
-            ServiceHelper.PluginService.InstallFromGithub(selected.Slug);
-            TuiHost.Invoke(Rebuild);
+            bool installed = ServiceHelper.PluginService.InstallFromGithub(selected.Slug);
+            TuiHost.Invoke(() => AfterInstall(installed, selected.Slug));
         });
     }
 
@@ -146,9 +246,9 @@ public sealed class PluginsTab : ActionMenuTab
         Context.RunBackground(null, () =>
         {
             TuiApp.PostStatus($"Installing plugin from {spec.Trim()}...");
-            ServiceHelper.PluginService.InstallFromGithub(spec.Trim());
+            bool installed = ServiceHelper.PluginService.InstallFromGithub(spec.Trim());
             TuiApp.PostStatus("Plugin install complete.");
-            TuiHost.Invoke(Rebuild);
+            TuiHost.Invoke(() => AfterInstall(installed, spec.Trim()));
         });
     }
 
@@ -246,7 +346,7 @@ public sealed class PluginsTab : ActionMenuTab
         Context.RunBackground(null, () =>
         {
             ServiceHelper.PluginService.Uninstall(descriptor);
-            ServiceHelper.SettingsService.SetPluginAutoRun(descriptor.DirectoryName, null, false);
+            ServiceHelper.SettingsService.RemovePluginSettings(descriptor.DirectoryName);
             ServiceHelper.SettingsService.Save();
             TuiApp.PostStatus($"Uninstalled {descriptor.DisplayName}.");
             TuiHost.Invoke(Rebuild);

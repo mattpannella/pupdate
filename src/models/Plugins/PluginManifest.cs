@@ -16,4 +16,11 @@ public class PluginManifest
 
     [JsonProperty("allowed_hosts")]
     public List<string> AllowedHosts { get; set; } = new();
+
+    // Missing means 1.
+    [JsonProperty("spec_version")]
+    public int? SpecVersion { get; set; }
+
+    [JsonProperty("paths")]
+    public Dictionary<string, PluginPathSpec> Paths { get; set; }
 }

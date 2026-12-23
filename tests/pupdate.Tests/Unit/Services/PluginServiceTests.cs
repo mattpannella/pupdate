@@ -131,4 +131,147 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
 
         svc.Discover().Should().BeEmpty();
     }
+
+    private static PluginDescriptor WithPaths(params (string name, bool required, string access)[] paths) => new()
+    {
+        DirectoryName = "owner.repo",
+        DisplayName = "Test",
+        Paths = paths.ToDictionary(p => p.name,
+            p => new PluginPathSpec { Description = p.name + " folder", Required = p.required, Access = p.access })
+    };
+
+    [Theory]
+    [InlineData("mame", "read", null)]
+    [InlineData("sync.folder-1", "readwrite", null)]
+    [InlineData("pocket", "read", "reserved")]
+    [InlineData("Host", "read", "reserved")]
+    [InlineData("../up", "read", "plain folder name")]
+    [InlineData("a/b", "read", "plain folder name")]
+    [InlineData("mame", "write", "unknown access")]
+    public void ValidatePaths_EnforcesSpecRules(string name, string access, string error)
+    {
+        var paths = new Dictionary<string, PluginPathSpec>
+        {
+            [name] = new() { Description = "A folder", Access = access }
+        };
+
+        string result = PluginService.ValidatePaths(paths);
+
+        if (error == null)
+            result.Should().BeNull();
+        else
+            result.Should().Contain(error);
+    }
+
+    [Fact]
+    public void ValidatePaths_RequiresDescription()
+    {
+        PluginService.ValidatePaths(new Dictionary<string, PluginPathSpec> { ["mame"] = new() })
+            .Should().Contain("description");
+    }
+
+    [Fact]
+    public void Discover_ReadsPaths_AndSkipsPluginsWithInvalidPaths()
+    {
+        var (pluginsDir, svc) = NewSvc();
+        WritePlugin(pluginsDir, "good.plugin", "Good");
+        File.WriteAllText(Path.Combine(pluginsDir, "good.plugin", "plugin.json"),
+            """{ "name": "Good", "spec_version": 2, "paths": { "mame": { "description": "Your MAME ROM folder" } } }""");
+        WritePlugin(pluginsDir, "bad.plugin", "Bad");
+        File.WriteAllText(Path.Combine(pluginsDir, "bad.plugin", "plugin.json"),
+            """{ "name": "Bad", "spec_version": 2, "paths": { "pocket": { "description": "Nope" } } }""");
+
+        var plugins = svc.Discover();
+
+        plugins.Should().ContainSingle().Which.DisplayName.Should().Be("Good");
+        var mame = plugins[0].Paths["mame"];
+        mame.Required.Should().BeFalse();
+        mame.ReadWrite.Should().BeFalse("access defaults to read");
+    }
+
+    [Fact]
+    public void MissingRequiredPaths_IgnoresOptional_AndTreatsMissingFoldersAsUnset()
+    {
+        string existing = Directory.CreateDirectory(Path.Combine(_temp.Path, "f-" + Guid.NewGuid().ToString("N"))).FullName;
+        var plugin = WithPaths(("mame", false, "read"), ("sync", true, "readwrite"), ("other", true, "read"));
+        var saved = new Dictionary<string, string> { ["sync"] = existing, ["other"] = "/does/not/exist" };
+
+        PluginService.MissingRequiredPaths(plugin, n => saved.GetValueOrDefault(n))
+            .Should().BeEquivalentTo(new[] { "other" });
+    }
+
+    [Fact]
+    public void AddAssignedPaths_MountsReadOnlyWithRoPrefix_AndSkipsUnset()
+    {
+        var (_, svc) = NewSvc();
+        string mame = Directory.CreateDirectory(Path.Combine(_temp.Path, "mame-" + Guid.NewGuid().ToString("N"))).FullName;
+        string sync = Directory.CreateDirectory(Path.Combine(_temp.Path, "sync-" + Guid.NewGuid().ToString("N"))).FullName;
+        var plugin = WithPaths(("mame", false, "read"), ("sync", true, "readwrite"), ("unset", false, "read"));
+        var saved = new Dictionary<string, string> { ["mame"] = mame, ["sync"] = sync };
+        var manifest = new Extism.Sdk.Manifest();
+
+        svc.AddAssignedPaths(manifest, plugin, n => saved.GetValueOrDefault(n));
+
+        manifest.AllowedPaths.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["ro:" + mame] = "mame",
+            [sync] = "sync"
+        });
+    }
+
+    [Fact]
+    public void Run_RequiredPathUnset_ReturnsMissingPaths()
+    {
+        var (pluginsDir, svc) = NewSvc();
+        WritePlugin(pluginsDir, "needs.folder", "Needs Folder");
+        File.WriteAllText(Path.Combine(pluginsDir, "needs.folder", "plugin.json"),
+            """{ "name": "Needs Folder", "spec_version": 2, "paths": { "sync": { "description": "Sync folder", "required": true, "access": "readwrite" } } }""");
+
+        var plugin = svc.Discover().Single();
+
+        svc.Run(plugin, unattended: true).Should().Be(PluginRunResult.MissingPaths);
+    }
+
+    private static void WriteManifest(string pluginsDir, string dirName, string json)
+    {
+        WritePlugin(pluginsDir, dirName, "placeholder");
+        File.WriteAllText(Path.Combine(pluginsDir, dirName, "plugin.json"), json);
+    }
+
+    [Fact]
+    public void Discover_MissingSpecVersion_IsV1_AndIgnoresPaths()
+    {
+        var (pluginsDir, svc) = NewSvc();
+        WriteManifest(pluginsDir, "old.plugin",
+            """{ "name": "Old", "paths": { "mame": { "description": "MAME" } } }""");
+
+        var plugin = svc.Discover().Single();
+
+        plugin.SpecVersion.Should().Be(1);
+        plugin.Supported.Should().BeTrue();
+        plugin.Paths.Should().BeEmpty("paths are a spec version 2 feature");
+    }
+
+    [Fact]
+    public void Discover_NewerSpecVersion_IsListedButUnsupported()
+    {
+        var (pluginsDir, svc) = NewSvc();
+        WriteManifest(pluginsDir, "future.plugin",
+            $$"""{ "name": "Future", "spec_version": {{PluginService.SUPPORTED_SPEC_VERSION + 1}}, "paths": { "pocket": { } } }""");
+
+        var plugin = svc.Discover().Single();
+
+        plugin.Supported.Should().BeFalse();
+        plugin.Paths.Should().BeEmpty();
+        svc.Run(plugin, unattended: true).Should().Be(PluginRunResult.Unsupported);
+    }
+
+    [Fact]
+    public void Discover_InvalidSpecVersion_IsSkipped()
+    {
+        var (pluginsDir, svc) = NewSvc();
+        WriteManifest(pluginsDir, "zero.plugin", """{ "name": "Zero", "spec_version": 0 }""");
+
+        svc.Discover().Should().BeEmpty();
+    }
 }

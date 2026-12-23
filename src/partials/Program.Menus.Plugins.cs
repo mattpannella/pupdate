@@ -2,6 +2,7 @@ using ConsoleTools;
 using Pannella.Helpers;
 using Pannella.Models.Plugins;
 using Pannella.Models.Settings;
+using Pannella.Services;
 
 namespace Pannella;
 
@@ -37,7 +38,9 @@ internal static partial class Program
             var descriptor = plugin;
             menu.Add(PluginMenuLabel(descriptor), () =>
             {
-                ServiceHelper.PluginService.Run(descriptor);
+                if (PromptForMissingPluginFolders(descriptor))
+                    ServiceHelper.PluginService.Run(descriptor);
+
                 Pause();
             });
         }
@@ -45,6 +48,10 @@ internal static partial class Program
         menu.Add("Browse plugin catalog...", BrowsePluginCatalogMenu);
         menu.Add("Install from GitHub...", InstallPluginFromGithub);
         menu.Add("Auto-run during Update All...", PluginAutoRunMenu);
+
+        if (plugins.Any(p => p.Paths.Count > 0))
+            menu.Add("Plugin folders...", PluginFoldersMenu);
+
         menu.Add("Check for updates", CheckAllPluginsForUpdates);
         menu.Add("Uninstall a plugin...", UninstallPluginMenu);
         menu.Add("Back", ConsoleMenu.Close);
@@ -53,6 +60,9 @@ internal static partial class Program
 
     private static string PluginMenuLabel(PluginDescriptor plugin)
     {
+        if (!plugin.Supported)
+            return $"Plugin: {plugin.DisplayName}  (needs a newer pupdate)";
+
         var settings = ServiceHelper.SettingsService.GetPluginSettings(plugin.DirectoryName);
 
         return settings.run_on_update
@@ -102,7 +112,9 @@ internal static partial class Program
 
                 if (AskYesNoQuestion("Would you like to install this?"))
                 {
-                    ServiceHelper.PluginService.InstallFromGithub(catalogEntry.Slug);
+                    if (ServiceHelper.PluginService.InstallFromGithub(catalogEntry.Slug))
+                        AskForPluginFoldersAfterInstall(catalogEntry.Slug, CLASSIC_FOLDERS_HINT);
+
                     Pause();
                     thisMenu.CloseMenu();
                 }
@@ -177,6 +189,99 @@ internal static partial class Program
         settingsService.Save();
     }
 
+    private const string CLASSIC_FOLDERS_HINT = "You can change them later from the Plugins menu: Plugin folders...";
+    private static void AskForPluginFoldersAfterInstall(string repoSpec, string changeLaterHint)
+    {
+        var descriptor = ServiceHelper.PluginService.FindByRepo(repoSpec);
+
+        if (descriptor == null || descriptor.Paths.Count == 0)
+            return;
+
+        Console.WriteLine();
+        Console.WriteLine($"{descriptor.DisplayName} can use folders on this computer. Leave one empty to skip it.");
+        Console.WriteLine(changeLaterHint);
+
+        foreach (string name in descriptor.Paths.Keys)
+            PromptForPluginFolder(descriptor, name);
+    }
+
+    private static bool PromptForMissingPluginFolders(PluginDescriptor descriptor)
+    {
+        var missing = PluginService.MissingRequiredPaths(descriptor);
+
+        if (missing.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"{descriptor.DisplayName} needs folders set before it can run.");
+            Console.WriteLine(CLASSIC_FOLDERS_HINT);
+        }
+
+        foreach (string name in missing)
+        {
+            if (!PromptForPluginFolder(descriptor, name))
+            {
+                Console.WriteLine($"{descriptor.DisplayName} needs the '{name}' folder set before it can run.");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool PromptForPluginFolder(PluginDescriptor descriptor, string name)
+    {
+        var spec = descriptor.Paths[name];
+
+        Console.WriteLine();
+        Console.WriteLine($"{descriptor.DisplayName}: {name} ({(spec.ReadWrite ? "read/write" : "read-only")})");
+        Console.WriteLine(spec.Description);
+        Console.WriteLine($"Current: {ServiceHelper.SettingsService.GetPluginPath(descriptor.DirectoryName, name) ?? "(not set)"}");
+        Console.WriteLine(spec.Required ? "Required to run the plugin." : "Optional.");
+        Console.WriteLine("Enter a folder path, or leave empty to skip or clear it.");
+        Console.Write("> ");
+
+        string input = Console.ReadLine();
+        Console.WriteLine(AssignPluginFolder(descriptor, name, input));
+
+        return ResolveFolderInput(input) != null;
+    }
+
+    private static void PluginFoldersMenu()
+    {
+        var plugins = ServiceHelper.PluginService.Discover().Where(p => p.Paths.Count > 0).ToList();
+
+        var menu = new ConsoleMenu()
+            .Configure(c =>
+            {
+                c.Selector = "=>";
+                c.EnableWriteTitle = false;
+                c.EnableAlphabet = true;
+                c.WriteHeaderAction = () => Console.WriteLine("Choose a folder to set or change:");
+                c.SelectedItemBackgroundColor = Console.ForegroundColor;
+                c.SelectedItemForegroundColor = Console.BackgroundColor;
+                c.WriteItemAction = item => Console.Write("{0}", item.Name);
+            });
+
+        foreach (var plugin in plugins)
+        {
+            foreach (string pathName in plugin.Paths.Keys)
+            {
+                var descriptor = plugin;
+                string name = pathName;
+
+                menu.Add($"{descriptor.DisplayName} - {PluginPathLabel(descriptor, name)}", thisMenu =>
+                {
+                    PromptForPluginFolder(descriptor, name);
+                    Pause();
+                    thisMenu.CurrentItem.Name = $"{descriptor.DisplayName} - {PluginPathLabel(descriptor, name)}";
+                });
+            }
+        }
+
+        menu.Add("Back", ConsoleMenu.Close);
+        menu.Show();
+    }
+
     private static void UninstallPluginMenu()
     {
         var plugins = ServiceHelper.PluginService.Discover();
@@ -208,7 +313,7 @@ internal static partial class Program
                 if (AskYesNoQuestion($"Uninstall '{d.DisplayName}'?"))
                 {
                     ServiceHelper.PluginService.Uninstall(d);
-                    ServiceHelper.SettingsService.SetPluginAutoRun(d.DirectoryName, null, false);
+                    ServiceHelper.SettingsService.RemovePluginSettings(d.DirectoryName);
                     ServiceHelper.SettingsService.Save();
                     Pause();
                 }
@@ -235,7 +340,9 @@ internal static partial class Program
             return;
         }
 
-        ServiceHelper.PluginService.InstallFromGithub(spec.Trim());
+        if (ServiceHelper.PluginService.InstallFromGithub(spec.Trim()))
+            AskForPluginFoldersAfterInstall(spec.Trim(), CLASSIC_FOLDERS_HINT);
+
         Pause();
     }
 

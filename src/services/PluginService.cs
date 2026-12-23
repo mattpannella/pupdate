@@ -13,6 +13,9 @@ namespace Pannella.Services;
 
 public class PluginService : Base, IPluginService
 {
+    public const int SUPPORTED_SPEC_VERSION = 2;
+    private const int PATHS_SPEC_VERSION = 2;
+
     private const string WASM_FILE = "plugin.wasm";
     private const string MANIFEST_FILE = "plugin.json";
     private const string INSTALL_INFO_FILE = "installed.json";
@@ -71,6 +74,32 @@ public class PluginService : Base, IPluginService
                 continue;
             }
 
+            int specVersion = manifest.SpecVersion ?? 1;
+
+            if (specVersion < 1)
+            {
+                WriteMessage($"Skipping plugin '{Path.GetFileName(dir)}': invalid spec_version {specVersion}");
+                continue;
+            }
+
+            var paths = manifest.Paths;
+
+            if (paths is { Count: > 0 } && specVersion < PATHS_SPEC_VERSION)
+            {
+                WriteMessage($"Plugin '{manifest.Name}' declares paths but targets spec version {specVersion}; " +
+                             $"paths need spec_version {PATHS_SPEC_VERSION}. Ignoring them.");
+                paths = null;
+            }
+
+            // A newer spec may change these rules, so only check plugins this host can run.
+            string pathsError = specVersion <= SUPPORTED_SPEC_VERSION ? ValidatePaths(paths) : null;
+
+            if (pathsError != null)
+            {
+                WriteMessage($"Skipping plugin '{Path.GetFileName(dir)}': {pathsError}");
+                continue;
+            }
+
             var installInfo = TryReadInstallInfo(dir);
 
             result.Add(new PluginDescriptor
@@ -82,6 +111,10 @@ public class PluginService : Base, IPluginService
                 Description = manifest.Description,
                 LogoUrl = manifest.LogoUrl,
                 AllowedHosts = manifest.AllowedHosts ?? new List<string>(),
+                Paths = specVersion <= SUPPORTED_SPEC_VERSION && paths != null
+                    ? paths
+                    : new Dictionary<string, PluginPathSpec>(),
+                SpecVersion = specVersion,
                 Repo = installInfo?.Repo,
                 InstalledTag = installInfo?.ReleaseTag,
             });
@@ -171,14 +204,27 @@ public class PluginService : Base, IPluginService
 
         var targetDir = Path.Combine(pluginsDirectory, DirectoryNameFor(slug));
         var targetExisted = Directory.Exists(targetDir);
+        string manifestTemp = Path.Combine(Path.GetTempPath(), $"pupdate-{Guid.NewGuid():N}-{MANIFEST_FILE}");
 
         try
         {
+            // Check the release's spec version before touching an installed copy.
+            WriteMessage($"Downloading {jsonAsset.name}...");
+            HttpHelper.Instance.DownloadFile(jsonAsset.browser_download_url, manifestTemp, timeout: 60);
+            var incoming = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestTemp));
+            int incomingVersion = incoming?.SpecVersion ?? 1;
+
+            if (incomingVersion > SUPPORTED_SPEC_VERSION)
+            {
+                WriteMessage(UnsupportedMessage(incoming?.Name ?? slug, incomingVersion) +
+                             (targetExisted ? " Keeping the installed version." : " Not installed."));
+                return false;
+            }
+
             Directory.CreateDirectory(targetDir);
             WriteMessage($"Downloading {wasmAsset.name} from {release.tag_name}...");
             HttpHelper.Instance.DownloadFile(wasmAsset.browser_download_url, Path.Combine(targetDir, WASM_FILE), timeout: 300);
-            WriteMessage($"Downloading {jsonAsset.name}...");
-            HttpHelper.Instance.DownloadFile(jsonAsset.browser_download_url, Path.Combine(targetDir, MANIFEST_FILE), timeout: 60);
+            File.Copy(manifestTemp, Path.Combine(targetDir, MANIFEST_FILE), overwrite: true);
 
             var duplicate = FindDuplicateByName(targetDir);
             if (duplicate != null)
@@ -204,6 +250,27 @@ public class PluginService : Base, IPluginService
         {
             WriteMessage($"Install failed: {ex.Message}");
             return false;
+        }
+        finally
+        {
+            TryDeleteFile(manifestTemp);
+        }
+    }
+
+    internal static string UnsupportedMessage(string name, int specVersion) =>
+        $"Plugin '{name}' needs a newer pupdate (it targets plugin spec version {specVersion}; " +
+        $"this pupdate supports up to {SUPPORTED_SPEC_VERSION}).";
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // best effort
         }
     }
 
@@ -377,6 +444,23 @@ public class PluginService : Base, IPluginService
             return PluginRunResult.NotFound;
         }
 
+        if (!descriptor.Supported)
+        {
+            WriteMessage(UnsupportedMessage(descriptor.DisplayName, descriptor.SpecVersion));
+            return PluginRunResult.Unsupported;
+        }
+
+        var missing = MissingRequiredPaths(descriptor);
+
+        if (missing.Count > 0)
+        {
+            WriteMessage($"Plugin '{descriptor.DisplayName}' can't run until these folders are set: " +
+                         string.Join(", ", missing.Select(m => $"{m} ({descriptor.Paths[m].Description})")) +
+                         ". Set them from the Plugins menu (Folders), or with: pupdate plugins --set-path " +
+                         $"\"{descriptor.DisplayName}\" --folder name=/path");
+            return PluginRunResult.MissingPaths;
+        }
+
         bool killPrompts = unattended ||
             (ChoiceHandler == null && TextHandler == null && Console.IsInputRedirected);
         bool needsInput = false;
@@ -396,11 +480,14 @@ public class PluginService : Base, IPluginService
             if (hostFolder != null)
                 manifest.AllowedPaths.Add(hostFolder, "host");
 
+            AddAssignedPaths(manifest, descriptor, name => SavedFolder(descriptor, name));
+
             foreach (var allowed in descriptor.AllowedHosts)
                 manifest.AllowedHosts.Add(allowed);
 
             manifest.Config ??= new Dictionary<string, string>();
             manifest.Config["locale"] = GetLocale();
+            manifest.Config["spec_version"] = SUPPORTED_SPEC_VERSION.ToString(CultureInfo.InvariantCulture);
 
             openUrl = new HostFunction(
                 "open_url",
@@ -501,6 +588,75 @@ public class PluginService : Base, IPluginService
         }
 
         return "en-US";
+    }
+
+    private static readonly string[] RESERVED_PATH_NAMES = { "pocket", "host" };
+    private static readonly Regex PATH_NAME = new(@"^[A-Za-z0-9][A-Za-z0-9._-]*$");
+
+    // Returns why plugin.json's "paths" is invalid, or null when it's fine.
+    internal static string ValidatePaths(Dictionary<string, PluginPathSpec> paths)
+    {
+        if (paths == null)
+            return null;
+
+        foreach (var (name, spec) in paths)
+        {
+            if (!PATH_NAME.IsMatch(name ?? string.Empty))
+                return $"path '{name}' must be a plain folder name";
+
+            if (RESERVED_PATH_NAMES.Contains(name, StringComparer.OrdinalIgnoreCase))
+                return $"path '{name}' uses a reserved name";
+
+            if (spec == null || string.IsNullOrWhiteSpace(spec.Description))
+                return $"path '{name}' is missing its description";
+
+            if (!string.Equals(spec.Access, PluginPathSpec.ACCESS_READ, StringComparison.OrdinalIgnoreCase) &&
+                !spec.ReadWrite)
+                return $"path '{name}' has unknown access '{spec.Access}'";
+        }
+
+        return null;
+    }
+
+    private static string SavedFolder(PluginDescriptor descriptor, string name) =>
+        ServiceHelper.SettingsService?.GetPluginPath(descriptor.DirectoryName, name);
+
+    // The assigned folder for a declared path, or null when it's unset or no longer exists.
+    private static string ExistingFolder(string folder) =>
+        !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder) ? folder : null;
+
+    public static List<string> MissingRequiredPaths(PluginDescriptor descriptor) =>
+        MissingRequiredPaths(descriptor, name => SavedFolder(descriptor, name));
+
+    internal static List<string> MissingRequiredPaths(PluginDescriptor descriptor, Func<string, string> savedFolder)
+    {
+        return descriptor.Paths
+            .Where(p => p.Value.Required && ExistingFolder(savedFolder(p.Key)) == null)
+            .Select(p => p.Key)
+            .ToList();
+    }
+
+    internal void AddAssignedPaths(Manifest manifest, PluginDescriptor descriptor, Func<string, string> savedFolder)
+    {
+        foreach (var (name, spec) in descriptor.Paths)
+        {
+            string saved = savedFolder(name);
+            string folder = ExistingFolder(saved);
+
+            if (folder == null)
+            {
+                if (!string.IsNullOrWhiteSpace(saved))
+                    WriteMessage($"Folder for '{name}' not found, not mounting it: {saved}");
+
+                continue;
+            }
+
+            // Extism mounts a host path prefixed with "ro:" read-only.
+            string hostPath = spec.ReadWrite ? folder : "ro:" + folder;
+
+            if (!manifest.AllowedPaths.TryAdd(hostPath, name))
+                WriteMessage($"Folder for '{name}' is already mounted under another name, skipping it: {folder}");
+        }
     }
 
     private string EnsureHostFolder(PluginDescriptor descriptor)

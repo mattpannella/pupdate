@@ -73,6 +73,8 @@ plugins                  List, install, run, update or remove plugins
       --set-auto            Run this plugin during 'Update All'
       --phase               before or after cores, for --set-auto (default: after)
       --unset-auto          Stop running this plugin during 'Update All'
+      --set-path            Set a folder for one of this plugin's paths (with --folder)
+      --folder              name=folder for --set-path (name= clears it)
 
 update-self              Check for updates to pupdate
 
