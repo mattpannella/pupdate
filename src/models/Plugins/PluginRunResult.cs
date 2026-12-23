@@ -5,5 +5,7 @@ public enum PluginRunResult
     Completed,
     NeedsInput,
     Failed,
-    NotFound
+    NotFound,
+    MissingPaths,
+    Unsupported
 }

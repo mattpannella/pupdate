@@ -496,6 +496,7 @@ public class CoreUpdaterService : BaseProcess
                         ran.Add(plugin.DisplayName);
                         break;
                     case PluginRunResult.NeedsInput:
+                    case PluginRunResult.MissingPaths:
                         needInput.Add(plugin.DisplayName);
                         break;
                     default:

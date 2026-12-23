@@ -34,4 +34,10 @@ public class PluginsOptions : BaseOptions
 
     [Option("unset-auto", Required = false, HelpText = "Stop running this plugin during 'Update All'")]
     public string UnsetAuto { get; set; }
+
+    [Option("set-path", Required = false, HelpText = "Set a folder for one of this plugin's paths (see --folder)")]
+    public string SetPath { get; set; }
+
+    [Option("folder", Required = false, HelpText = "name=folder for --set-path (name= clears it)")]
+    public string Folder { get; set; }
 }

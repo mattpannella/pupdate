@@ -23,7 +23,11 @@ internal static partial class Program
         else if (!string.IsNullOrWhiteSpace(options.Install))
         {
             var entry = ServiceHelper.CoresService.GetPluginCatalogEntry(options.Install);
-            plugins.InstallFromGithub(entry?.Slug ?? options.Install.Trim());
+            string slug = entry?.Slug ?? options.Install.Trim();
+
+            if (plugins.InstallFromGithub(slug) && !AssumeYes && !Console.IsInputRedirected)
+                AskForPluginFoldersAfterInstall(slug,
+                    $"You can change them later with: pupdate plugins --set-path {slug} --folder name=/path");
         }
         else if (!string.IsNullOrWhiteSpace(options.Run))
         {
@@ -41,7 +45,7 @@ internal static partial class Program
             if (descriptor != null)
             {
                 plugins.Uninstall(descriptor);
-                ServiceHelper.SettingsService.SetPluginAutoRun(descriptor.DirectoryName, null, false);
+                ServiceHelper.SettingsService.RemovePluginSettings(descriptor.DirectoryName);
                 ServiceHelper.SettingsService.Save();
             }
         }
@@ -81,10 +85,42 @@ internal static partial class Program
             ServiceHelper.SettingsService.Save();
             Console.WriteLine($"{descriptor.DisplayName} will no longer run during 'Update All'.");
         }
+        else if (!string.IsNullOrWhiteSpace(options.SetPath))
+        {
+            SetPluginPathCli(options.SetPath, options.Folder);
+        }
         else
         {
-            Console.WriteLine("Specify one of: -l, -b, -i <plugin>, -r <plugin>, --remove <plugin>, -u, --set-auto <plugin>, --unset-auto <plugin>");
+            Console.WriteLine("Specify one of: -l, -b, -i <plugin>, -r <plugin>, --remove <plugin>, -u, --set-auto <plugin>, --unset-auto <plugin>, --set-path <plugin>");
         }
+    }
+
+    private static void SetPluginPathCli(string pluginSpec, string assignment)
+    {
+        var descriptor = RequirePlugin(pluginSpec);
+
+        if (descriptor == null)
+            return;
+
+        int split = assignment?.IndexOf('=') ?? -1;
+
+        if (split <= 0)
+        {
+            Console.WriteLine("Use --folder name=folder (or name= to clear it).");
+            return;
+        }
+
+        string name = assignment[..split].Trim();
+
+        if (!descriptor.Paths.ContainsKey(name))
+        {
+            Console.WriteLine(descriptor.Paths.Count == 0
+                ? $"{descriptor.DisplayName} doesn't declare any paths."
+                : $"{descriptor.DisplayName} has no path '{name}'. Its paths: {string.Join(", ", descriptor.Paths.Keys)}");
+            return;
+        }
+
+        Console.WriteLine(AssignPluginFolder(descriptor, name, assignment[(split + 1)..]));
     }
 
     private static PluginDescriptor RequirePlugin(string spec)
@@ -138,11 +174,21 @@ internal static partial class Program
         foreach (var plugin in plugins)
         {
             Console.WriteLine(plugin.DisplayName);
-            Console.WriteLine($"  {PluginId(plugin)}  {plugin.InstalledTag ?? "(local)"}  auto: {PluginAutoLabel(plugin)}");
+            Console.WriteLine($"  {PluginId(plugin)}  {plugin.InstalledTag ?? "(local)"}  auto: {PluginAutoLabel(plugin)}  spec: v{plugin.SpecVersion}");
+
+            if (!plugin.Supported)
+            {
+                Console.WriteLine("    Needs a newer pupdate to run.");
+            }
 
             if (!string.IsNullOrWhiteSpace(plugin.Description))
             {
                 Console.WriteLine(Util.WordWrap(plugin.Description, 80, "    "));
+            }
+
+            foreach (string name in plugin.Paths.Keys)
+            {
+                Console.WriteLine($"    {PluginPathLabel(plugin, name)}");
             }
 
             Console.WriteLine();
@@ -226,6 +272,63 @@ internal static partial class Program
         }
 
         Console.WriteLine(updated == 0 ? "All plugins up to date." : $"Updated {updated} plugin(s).");
+    }
+
+    // Expands ~ and makes the path absolute. Null when it isn't an existing folder.
+    internal static string ResolveFolderInput(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return null;
+
+        string path = input.Trim().Trim('"');
+
+        if (path == "~" || path.StartsWith("~/") || path.StartsWith("~\\"))
+            path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path.Length > 1 ? path[2..] : "");
+
+        try
+        {
+            path = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return null;
+        }
+
+        return Directory.Exists(path) ? path : null;
+    }
+
+    internal static string PluginPathLabel(PluginDescriptor plugin, string name)
+    {
+        var spec = plugin.Paths[name];
+        string folder = ServiceHelper.SettingsService.GetPluginPath(plugin.DirectoryName, name) ?? "(not set)";
+        string kind = (spec.Required ? "required, " : "") + (spec.ReadWrite ? "read/write" : "read-only");
+
+        return $"{name}: {folder}  ({kind})";
+    }
+
+    // Saves the folder for a declared path (empty input clears it). Returns a message for the user.
+    internal static string AssignPluginFolder(PluginDescriptor plugin, string name, string input)
+    {
+        var settings = ServiceHelper.SettingsService;
+
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            if (settings.GetPluginPath(plugin.DirectoryName, name) == null)
+                return $"{plugin.DisplayName}: '{name}' not set.";
+
+            settings.SetPluginPath(plugin.DirectoryName, name, null);
+            settings.Save();
+            return $"{plugin.DisplayName}: cleared the folder for '{name}'.";
+        }
+
+        string folder = ResolveFolderInput(input);
+
+        if (folder == null)
+            return $"Folder not found: {input.Trim()}";
+
+        settings.SetPluginPath(plugin.DirectoryName, name, folder);
+        settings.Save();
+        return $"{plugin.DisplayName}: '{name}' set to {folder}.";
     }
 
     private static string PluginAutoLabel(PluginDescriptor plugin)

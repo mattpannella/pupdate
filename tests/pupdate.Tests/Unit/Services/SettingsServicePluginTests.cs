@@ -76,4 +76,47 @@ public class SettingsServicePluginTests : IClassFixture<TempDirectoryFixture>
 
         svc.PluginSettings.Should().NotBeNull().And.BeEmpty();
     }
+
+    [Fact]
+    public void SetPluginPath_PersistsAcrossReload_AndClearingLastRemovesEntry()
+    {
+        string dir = MakeScratchDir();
+        var svc = new SettingsService(dir);
+
+        svc.SetPluginPath("owner.repo", "mame", "/roms/mame");
+        svc.Save();
+
+        var reloaded = new SettingsService(dir);
+        reloaded.GetPluginPath("owner.repo", "mame").Should().Be("/roms/mame");
+
+        reloaded.SetPluginPath("owner.repo", "mame", null);
+        reloaded.PluginSettings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SetPluginAutoRun_Disabled_KeepsAssignedFolders()
+    {
+        string dir = MakeScratchDir();
+        var svc = new SettingsService(dir);
+        svc.SetPluginPath("owner.repo", "mame", "/roms/mame");
+        svc.SetPluginAutoRun("owner.repo", "owner/repo", true);
+
+        svc.SetPluginAutoRun("owner.repo", null, false);
+
+        svc.GetPluginSettings("owner.repo").run_on_update.Should().BeFalse();
+        svc.GetPluginPath("owner.repo", "mame").Should().Be("/roms/mame");
+    }
+
+    [Fact]
+    public void RemovePluginSettings_ClearsAutoRunAndFolders()
+    {
+        string dir = MakeScratchDir();
+        var svc = new SettingsService(dir);
+        svc.SetPluginPath("owner.repo", "mame", "/roms/mame");
+        svc.SetPluginAutoRun("owner.repo", "owner/repo", true);
+
+        svc.RemovePluginSettings("owner.repo");
+
+        svc.PluginSettings.Should().BeEmpty();
+    }
 }

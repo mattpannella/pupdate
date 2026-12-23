@@ -21,4 +21,7 @@ public class PluginSettings
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
     [JsonConverter(typeof(StringEnumConverter))]
     public PluginPhase phase { get; set; } = PluginPhase.after;
+    
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public Dictionary<string, string> paths { get; set; }
 }

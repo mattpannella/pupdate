@@ -105,6 +105,8 @@ Usage:
         --set-auto            Run this plugin during 'Update All'
         --phase               before or after cores, for --set-auto (default: after)
         --unset-auto          Stop running this plugin during 'Update All'
+        --set-path            Set a folder for one of this plugin's paths (with --folder)
+        --folder              name=folder for --set-path (name= clears it)
     A plugin can be given as its catalog id (e.g. coinop-license), owner/repo, or its name.
 
   update-self              Check for updates to pupdate
