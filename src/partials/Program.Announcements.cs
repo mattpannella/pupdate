@@ -58,8 +58,11 @@ internal static partial class Program
             }
 
             string message = string.IsNullOrWhiteSpace(suggestion.message) ? entry.description : suggestion.message;
-            bool install = ask($"{entry.name}\n\n{message}\n\nInstall it now? You can also install it later from Plugins, " +
-                               $"or with: pupdate plugins -i {entry.id}");
+            string autoRun = suggestion.run_on_update is { } when
+                ? $" It will run automatically during Update All ({when} cores)."
+                : "";
+            bool install = ask($"{entry.name}\n\n{message}\n\nInstall it now?{autoRun} You can also install it later " +
+                               $"from Plugins, or with: pupdate plugins -i {entry.id}");
 
             MarkPluginSuggested(suggestion.plugin);
 
@@ -69,8 +72,16 @@ internal static partial class Program
                 continue;
             }
 
-            if (ServiceHelper.PluginService.InstallFromGithub(entry.Slug))
-                afterInstall?.Invoke(entry.Slug);
+            if (!ServiceHelper.PluginService.InstallFromGithub(entry.Slug))
+                continue;
+
+            if (suggestion.run_on_update is { } phase &&
+                ServiceHelper.PluginService.FindByRepo(entry.Slug) is { } installed)
+            {
+                settings.SetPluginAutoRun(installed.DirectoryName, installed.Repo, true, phase);
+            }
+
+            afterInstall?.Invoke(entry.Slug);
         }
     }
 

@@ -3,6 +3,7 @@
   "suggested_plugins": [
     {
       "plugin": "arcade-rom-builder",
+      "run_on_update": "after",
       "message": "You should install this plugin and set it to run after Update All. It will automatically build the ROMS for arcade cores, to fill in the gaps where we don't have a pre-built ROM available in the archive."
     }
   ]

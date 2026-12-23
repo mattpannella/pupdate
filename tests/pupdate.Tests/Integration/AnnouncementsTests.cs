@@ -1,7 +1,10 @@
 using FluentAssertions;
 using Pannella.Helpers;
 using Pannella.Services;
+using Pannella.Models.Settings;
 using Pannella.Tests.Fixtures;
+using WireMock.RequestBuilders;
+using WireMock.ResponseBuilders;
 
 namespace Pannella.Tests.Integration;
 
@@ -13,9 +16,20 @@ public class AnnouncementsTests : IDisposable
         """;
 
     private readonly OrchestrationFixture _fx = new();
+    private readonly WireMockFixture _mock;
+    private readonly string _origReleases;
+
+    public AnnouncementsTests(WireMockFixture mock)
+    {
+        _mock = mock;
+        _mock.Reset();
+        _origReleases = GithubApiService.RELEASES;
+        GithubApiService.RELEASES = _mock.BaseUrl + "/repos/{0}/{1}/releases";
+    }
 
     public void Dispose()
     {
+        GithubApiService.RELEASES = _origReleases;
         CoresService.ResetCachesForTests();
         _fx.Dispose();
     }
@@ -130,6 +144,56 @@ public class AnnouncementsTests : IDisposable
 
         asked.Should().BeFalse();
         Program.HasUnsentPluginSuggestions().Should().BeFalse();
+    }
+
+    private void StubBuilderRelease()
+    {
+        string release = $$"""
+        {
+          "tag_name": "v1",
+          "assets": [
+            { "name": "plugin.wasm", "browser_download_url": "{{_mock.BaseUrl}}/dl/plugin.wasm" },
+            { "name": "plugin.json", "browser_download_url": "{{_mock.BaseUrl}}/dl/plugin.json" }
+          ]
+        }
+        """;
+
+        _mock.Server.Given(Request.Create().WithPath("/repos/owner/builder/releases/latest").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(release));
+        _mock.Server.Given(Request.Create().WithPath("/dl/plugin.wasm").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(new byte[] { 0, 0x61, 0x73, 0x6d }));
+        _mock.Server.Given(Request.Create().WithPath("/dl/plugin.json").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{ "name": "Builder" }"""));
+    }
+
+    [Theory]
+    [InlineData(""", "run_on_update": "after" """, true)]
+    [InlineData("", false)]
+    public void Suggestion_Accepted_InstallsAndSetsAutoRunOnlyWhenAsked(string extra, bool autoRun)
+    {
+        StubBuilderRelease();
+        Start($$"""{ "suggested_plugins": [ { "plugin": "builder"{{extra}} } ] }""");
+        string asked = null;
+        string afterInstall = null;
+
+        Program.OfferPluginSuggestions(q => { asked = q; return true; }, slug => afterInstall = slug, _ => { });
+
+        afterInstall.Should().Be("owner/builder");
+        var installed = ServiceHelper.PluginService.FindByRepo("owner/builder");
+        installed.Should().NotBeNull();
+
+        var settings = ServiceHelper.SettingsService.GetPluginSettings(installed.DirectoryName);
+        settings.run_on_update.Should().Be(autoRun);
+
+        if (autoRun)
+        {
+            settings.phase.Should().Be(PluginPhase.after);
+            asked.Should().Contain("run automatically during Update All (after cores)");
+        }
+        else
+        {
+            asked.Should().NotContain("automatically");
+        }
     }
 
     [Theory]
