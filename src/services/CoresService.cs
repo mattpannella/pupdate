@@ -213,7 +213,11 @@ public partial class CoresService : BaseProcess
         CORES_NOT_INSTALLED = null;
     }
 
-    internal static void ResetCachesForTests() => ResetCaches();
+    internal static void ResetCachesForTests()
+    {
+        ResetCaches();
+        announcements = null;
+    }
 
     public CoresService(string path, SettingsService settingsService, ArchiveService archiveService,
         AssetsService assetsService)

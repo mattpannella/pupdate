@@ -118,6 +118,15 @@ public class Config
     public bool use_local_plugins_catalog { get; set; } = false;
 
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool use_local_announcements { get; set; } = false;
+
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string seen_announcement { get; set; }
+
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public List<string> suggested_plugins { get; set; }
+
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
     //[Description("Use a local ignore_instance.json file")]
     public bool use_local_ignore_instance_json { get; set; } = false;
 
