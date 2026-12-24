@@ -176,10 +176,10 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
         var (pluginsDir, svc) = NewSvc();
         WritePlugin(pluginsDir, "good.plugin", "Good");
         File.WriteAllText(Path.Combine(pluginsDir, "good.plugin", "plugin.json"),
-            """{ "name": "Good", "spec_version": 2, "paths": { "mame": { "description": "Your MAME ROM folder" } } }""");
+            """{ "name": "Good", "runtime_version": 2, "paths": { "mame": { "description": "Your MAME ROM folder" } } }""");
         WritePlugin(pluginsDir, "bad.plugin", "Bad");
         File.WriteAllText(Path.Combine(pluginsDir, "bad.plugin", "plugin.json"),
-            """{ "name": "Bad", "spec_version": 2, "paths": { "pocket": { "description": "Nope" } } }""");
+            """{ "name": "Bad", "runtime_version": 2, "paths": { "pocket": { "description": "Nope" } } }""");
 
         var plugins = svc.Discover();
 
@@ -225,7 +225,7 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
         var (pluginsDir, svc) = NewSvc();
         WritePlugin(pluginsDir, "needs.folder", "Needs Folder");
         File.WriteAllText(Path.Combine(pluginsDir, "needs.folder", "plugin.json"),
-            """{ "name": "Needs Folder", "spec_version": 2, "paths": { "sync": { "description": "Sync folder", "required": true, "access": "readwrite" } } }""");
+            """{ "name": "Needs Folder", "runtime_version": 2, "paths": { "sync": { "description": "Sync folder", "required": true, "access": "readwrite" } } }""");
 
         var plugin = svc.Discover().Single();
 
@@ -239,7 +239,7 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
     }
 
     [Fact]
-    public void Discover_MissingSpecVersion_IsV1_AndIgnoresPaths()
+    public void Discover_MissingRuntimeVersion_IsV1_AndIgnoresPaths()
     {
         var (pluginsDir, svc) = NewSvc();
         WriteManifest(pluginsDir, "old.plugin",
@@ -247,17 +247,17 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
 
         var plugin = svc.Discover().Single();
 
-        plugin.SpecVersion.Should().Be(1);
+        plugin.RuntimeVersion.Should().Be(1);
         plugin.Supported.Should().BeTrue();
-        plugin.Paths.Should().BeEmpty("paths are a spec version 2 feature");
+        plugin.Paths.Should().BeEmpty("paths are a runtime version 2 feature");
     }
 
     [Fact]
-    public void Discover_NewerSpecVersion_IsListedButUnsupported()
+    public void Discover_NewerRuntimeVersion_IsListedButUnsupported()
     {
         var (pluginsDir, svc) = NewSvc();
         WriteManifest(pluginsDir, "future.plugin",
-            $$"""{ "name": "Future", "spec_version": {{PluginService.SUPPORTED_SPEC_VERSION + 1}}, "paths": { "pocket": { } } }""");
+            $$"""{ "name": "Future", "runtime_version": {{PluginService.SUPPORTED_RUNTIME_VERSION + 1}}, "paths": { "pocket": { } } }""");
 
         var plugin = svc.Discover().Single();
 
@@ -267,10 +267,10 @@ public class PluginServiceTests : IClassFixture<TempDirectoryFixture>
     }
 
     [Fact]
-    public void Discover_InvalidSpecVersion_IsSkipped()
+    public void Discover_InvalidRuntimeVersion_IsSkipped()
     {
         var (pluginsDir, svc) = NewSvc();
-        WriteManifest(pluginsDir, "zero.plugin", """{ "name": "Zero", "spec_version": 0 }""");
+        WriteManifest(pluginsDir, "zero.plugin", """{ "name": "Zero", "runtime_version": 0 }""");
 
         svc.Discover().Should().BeEmpty();
     }

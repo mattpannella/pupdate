@@ -174,7 +174,7 @@ internal static partial class Program
         foreach (var plugin in plugins)
         {
             Console.WriteLine(plugin.DisplayName);
-            Console.WriteLine($"  {PluginId(plugin)}  {plugin.InstalledTag ?? "(local)"}  auto: {PluginAutoLabel(plugin)}  spec: v{plugin.SpecVersion}");
+            Console.WriteLine($"  {PluginId(plugin)}  {plugin.InstalledTag ?? "(local)"}  auto: {PluginAutoLabel(plugin)}  runtime: v{plugin.RuntimeVersion}");
 
             if (!plugin.Supported)
             {

@@ -65,20 +65,20 @@ public class PluginServiceInstallTests : IDisposable
     }
 
     [Fact]
-    public void Install_SupportedSpecVersion_Installs()
+    public void Install_SupportedRuntimeVersion_Installs()
     {
-        StubRelease("v1", """{ "name": "Thing", "spec_version": 2 }""");
+        StubRelease("v1", """{ "name": "Thing", "runtime_version": 2 }""");
 
         NewSvc().InstallFromGithub("owner/repo").Should().BeTrue();
 
         File.Exists(Path.Combine(PluginDir, "plugin.wasm")).Should().BeTrue();
-        File.ReadAllText(Path.Combine(PluginDir, "plugin.json")).Should().Contain("\"spec_version\": 2");
+        File.ReadAllText(Path.Combine(PluginDir, "plugin.json")).Should().Contain("\"runtime_version\": 2");
     }
 
     [Fact]
-    public void Install_NewerSpecVersion_IsRefused()
+    public void Install_NewerRuntimeVersion_IsRefused()
     {
-        StubRelease("v1", $$"""{ "name": "Thing", "spec_version": {{PluginService.SUPPORTED_SPEC_VERSION + 1}} }""");
+        StubRelease("v1", $$"""{ "name": "Thing", "runtime_version": {{PluginService.SUPPORTED_RUNTIME_VERSION + 1}} }""");
 
         NewSvc().InstallFromGithub("owner/repo").Should().BeFalse();
 
@@ -86,19 +86,19 @@ public class PluginServiceInstallTests : IDisposable
     }
 
     [Fact]
-    public void Update_ToNewerSpecVersion_KeepsInstalledVersion()
+    public void Update_ToNewerRuntimeVersion_KeepsInstalledVersion()
     {
         StubRelease("v1", """{ "name": "Thing" }""");
         var svc = NewSvc();
         svc.InstallFromGithub("owner/repo").Should().BeTrue();
 
         _mock.Reset();
-        StubRelease("v2", $$"""{ "name": "Thing", "spec_version": {{PluginService.SUPPORTED_SPEC_VERSION + 1}} }""");
+        StubRelease("v2", $$"""{ "name": "Thing", "runtime_version": {{PluginService.SUPPORTED_RUNTIME_VERSION + 1}} }""");
 
         svc.Update(svc.Discover().Single()).Should().BeFalse();
 
         var installed = svc.Discover().Single();
         installed.InstalledTag.Should().Be("v1");
-        installed.SpecVersion.Should().Be(1);
+        installed.RuntimeVersion.Should().Be(1);
     }
 }
