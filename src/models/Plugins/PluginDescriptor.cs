@@ -10,8 +10,8 @@ public class PluginDescriptor
     public string LogoUrl { get; set; }
     public List<string> AllowedHosts { get; set; } = new();
     public Dictionary<string, PluginPathSpec> Paths { get; set; } = new();
-    public int SpecVersion { get; set; } = 1;
-    public bool Supported => SpecVersion <= Pannella.Services.PluginService.SUPPORTED_SPEC_VERSION;
+    public int RuntimeVersion { get; set; } = 1;
+    public bool Supported => RuntimeVersion <= Pannella.Services.PluginService.SUPPORTED_RUNTIME_VERSION;
     public string Repo { get; set; }
     public string InstalledTag { get; set; }
 }

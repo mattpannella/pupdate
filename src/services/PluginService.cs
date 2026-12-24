@@ -13,8 +13,8 @@ namespace Pannella.Services;
 
 public class PluginService : Base, IPluginService
 {
-    public const int SUPPORTED_SPEC_VERSION = 2;
-    private const int PATHS_SPEC_VERSION = 2;
+    public const int SUPPORTED_RUNTIME_VERSION = 2;
+    private const int PATHS_RUNTIME_VERSION = 2;
 
     private const string WASM_FILE = "plugin.wasm";
     private const string MANIFEST_FILE = "plugin.json";
@@ -74,25 +74,25 @@ public class PluginService : Base, IPluginService
                 continue;
             }
 
-            int specVersion = manifest.SpecVersion ?? 1;
+            int runtimeVersion = manifest.RuntimeVersion ?? 1;
 
-            if (specVersion < 1)
+            if (runtimeVersion < 1)
             {
-                WriteMessage($"Skipping plugin '{Path.GetFileName(dir)}': invalid spec_version {specVersion}");
+                WriteMessage($"Skipping plugin '{Path.GetFileName(dir)}': invalid runtime_version {runtimeVersion}");
                 continue;
             }
 
             var paths = manifest.Paths;
 
-            if (paths is { Count: > 0 } && specVersion < PATHS_SPEC_VERSION)
+            if (paths is { Count: > 0 } && runtimeVersion < PATHS_RUNTIME_VERSION)
             {
-                WriteMessage($"Plugin '{manifest.Name}' declares paths but targets spec version {specVersion}; " +
-                             $"paths need spec_version {PATHS_SPEC_VERSION}. Ignoring them.");
+                WriteMessage($"Plugin '{manifest.Name}' declares paths but targets runtime version {runtimeVersion}; " +
+                             $"paths need runtime_version {PATHS_RUNTIME_VERSION}. Ignoring them.");
                 paths = null;
             }
 
             // A newer spec may change these rules, so only check plugins this host can run.
-            string pathsError = specVersion <= SUPPORTED_SPEC_VERSION ? ValidatePaths(paths) : null;
+            string pathsError = runtimeVersion <= SUPPORTED_RUNTIME_VERSION ? ValidatePaths(paths) : null;
 
             if (pathsError != null)
             {
@@ -111,10 +111,10 @@ public class PluginService : Base, IPluginService
                 Description = manifest.Description,
                 LogoUrl = manifest.LogoUrl,
                 AllowedHosts = manifest.AllowedHosts ?? new List<string>(),
-                Paths = specVersion <= SUPPORTED_SPEC_VERSION && paths != null
+                Paths = runtimeVersion <= SUPPORTED_RUNTIME_VERSION && paths != null
                     ? paths
                     : new Dictionary<string, PluginPathSpec>(),
-                SpecVersion = specVersion,
+                RuntimeVersion = runtimeVersion,
                 Repo = installInfo?.Repo,
                 InstalledTag = installInfo?.ReleaseTag,
             });
@@ -208,13 +208,13 @@ public class PluginService : Base, IPluginService
 
         try
         {
-            // Check the release's spec version before touching an installed copy.
+            // Check the release's runtime version before touching an installed copy.
             WriteMessage($"Downloading {jsonAsset.name}...");
             HttpHelper.Instance.DownloadFile(jsonAsset.browser_download_url, manifestTemp, timeout: 60);
             var incoming = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestTemp));
-            int incomingVersion = incoming?.SpecVersion ?? 1;
+            int incomingVersion = incoming?.RuntimeVersion ?? 1;
 
-            if (incomingVersion > SUPPORTED_SPEC_VERSION)
+            if (incomingVersion > SUPPORTED_RUNTIME_VERSION)
             {
                 WriteMessage(UnsupportedMessage(incoming?.Name ?? slug, incomingVersion) +
                              (targetExisted ? " Keeping the installed version." : " Not installed."));
@@ -257,9 +257,9 @@ public class PluginService : Base, IPluginService
         }
     }
 
-    internal static string UnsupportedMessage(string name, int specVersion) =>
-        $"Plugin '{name}' needs a newer pupdate (it targets plugin spec version {specVersion}; " +
-        $"this pupdate supports up to {SUPPORTED_SPEC_VERSION}).";
+    internal static string UnsupportedMessage(string name, int runtimeVersion) =>
+        $"Plugin '{name}' needs a newer pupdate (it targets plugin runtime version {runtimeVersion}; " +
+        $"this pupdate supports up to {SUPPORTED_RUNTIME_VERSION}).";
 
     private static void TryDeleteFile(string path)
     {
@@ -446,7 +446,7 @@ public class PluginService : Base, IPluginService
 
         if (!descriptor.Supported)
         {
-            WriteMessage(UnsupportedMessage(descriptor.DisplayName, descriptor.SpecVersion));
+            WriteMessage(UnsupportedMessage(descriptor.DisplayName, descriptor.RuntimeVersion));
             return PluginRunResult.Unsupported;
         }
 
@@ -487,7 +487,7 @@ public class PluginService : Base, IPluginService
 
             manifest.Config ??= new Dictionary<string, string>();
             manifest.Config["locale"] = GetLocale();
-            manifest.Config["spec_version"] = SUPPORTED_SPEC_VERSION.ToString(CultureInfo.InvariantCulture);
+            manifest.Config["runtime_version"] = SUPPORTED_RUNTIME_VERSION.ToString(CultureInfo.InvariantCulture);
 
             openUrl = new HostFunction(
                 "open_url",
