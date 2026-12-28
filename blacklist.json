@@ -1,8 +1,10 @@
 [
     "*.cfg",
     "*.eep",
+    "*.fls",
     "*.ini",
     "*.sys",
+    "*.vmu",
     "AmigaVision-Saves.hdf",
     "AmigaVision.hdf",
     "CARTDUMP.gb",
