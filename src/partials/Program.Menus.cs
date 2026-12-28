@@ -25,7 +25,7 @@ internal static partial class Program
                 "Consider adding a Github Token to your settings file, to avoid hitting the rate limit.");
         }
 
-        string sponsorLinks = GetLaunchMessage();
+        string sponsorLinks = ClassicLaunchMessage();
 
         var menuConfig = new MenuConfig
         {

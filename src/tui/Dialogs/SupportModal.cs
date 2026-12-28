@@ -1,3 +1,4 @@
+using System;
 using System.Text.RegularExpressions;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -5,39 +6,60 @@ using Terminal.Gui.Views;
 namespace Pannella.TUI;
 
 /// <summary>
-/// Shown once at startup: the launch message that the classic menu anchors at the top of its header
-/// (Program.LAUNCH_MESSAGE when set, otherwise a randomly-picked installed core's funding links). URLs render as clickable
-/// <see cref="Link"/>s that open the default browser. Dismissed with Continue / Esc.
+/// Startup dialog: an unseen announcement, otherwise a random core's funding links.
 /// </summary>
 public static class SupportModal
 {
     public static void Show()
     {
-        string sponsor = Program.GetLaunchMessage();
+        var announcement = Program.PendingAnnouncement();
 
-        if (string.IsNullOrWhiteSpace(sponsor))
+        if (announcement != null)
         {
+            ShowMessage(string.IsNullOrWhiteSpace(announcement.title) ? "Announcement" : announcement.title,
+                announcement.message);
+            Program.MarkAnnouncementSeen(announcement);
             return;
         }
 
+        string sponsor = Program.GetRandomSponsorLinks();
+
+        if (!string.IsNullOrWhiteSpace(sponsor))
+        {
+            ShowMessage("Support the Developers", sponsor);
+        }
+    }
+
+    private static void ShowMessage(string title, string message)
+    {
+        var screen = TuiHost.App.Screen;
+        int width = Math.Max(40, screen.Width * 8 / 10);
+
+        string[] lines = Program.WrapText(message.Trim(), width - 4).Split('\n');
+
         var dialog = new Dialog
         {
-            Title = Program.GetLaunchMessageTitle(),
-            Width = Dim.Percent(80),
-            Height = Dim.Percent(55)
+            Title = title,
+            Width = width,
+            Height = Dim.Auto(DimAutoStyle.Auto, maximumContentDim: Math.Max(3, screen.Height - 10)),
+            HotKeySpecifier = TuiPrompts.NoHotKey
         };
 
         // URL lines become clickable links (so no blanket Enter-dismiss - Enter belongs to the
         // focused link); Esc / Continue close the dialog.
         View previous = null;
 
-        foreach (string raw in sponsor.TrimEnd().Split('\n'))
+        foreach (string raw in lines)
         {
             string line = raw.Trim();
 
             View row = Regex.IsMatch(line, @"^https?://\S+$")
                 ? new Link { Url = line }
-                : new Label { Text = raw.TrimEnd(), Width = Dim.Fill(), Height = 1, CanFocus = false };
+                : new Label
+                {
+                    Text = raw.TrimEnd(), Width = Dim.Fill(), Height = 1, CanFocus = false,
+                    HotKeySpecifier = TuiPrompts.NoHotKey
+                };
 
             row.X = 1;
             row.Y = previous == null ? 0 : Pos.Bottom(previous);

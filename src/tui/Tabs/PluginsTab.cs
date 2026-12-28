@@ -80,18 +80,24 @@ public sealed class PluginsTab : ActionMenuTab
 
     private void AfterInstall(bool installed, string repoSpec)
     {
-        var descriptor = installed ? ServiceHelper.PluginService.FindByRepo(repoSpec) : null;
-
-        if (descriptor is { Paths.Count: > 0 })
-        {
-            Terminal.Gui.Views.MessageBox.Query(TuiHost.App, descriptor.DisplayName,
-                FoldersIntro(descriptor) + "\n\nCancel a folder to skip it.", "_OK");
-
-            foreach (string name in descriptor.Paths.Keys)
-                PromptForFolder(descriptor, name);
-        }
+        if (installed)
+            OfferFolders(repoSpec);
 
         Rebuild();
+    }
+
+    internal static void OfferFolders(string repoSpec)
+    {
+        var descriptor = ServiceHelper.PluginService.FindByRepo(repoSpec);
+
+        if (descriptor is not { Paths.Count: > 0 })
+            return;
+
+        Terminal.Gui.Views.MessageBox.Query(TuiHost.App, descriptor.DisplayName,
+            FoldersIntro(descriptor) + "\n\nCancel a folder to skip it.", "_OK");
+
+        foreach (string name in descriptor.Paths.Keys)
+            PromptForFolder(descriptor, name);
     }
 
     private static string FoldersIntro(PluginDescriptor descriptor) =>

@@ -155,6 +155,7 @@ public static class TuiApp
             // plugin work. Chained in one callback so the dialogs never stack on each other.
             bool migrations = ServiceHelper.SettingsService.Config.pending_plugin_migrations is { Count: > 0 };
             bool pluginUpdates = checkPluginUpdates && Program.PluginUpdateCheckDue();
+            bool suggestions = Program.HasUnsentPluginSuggestions();
 
             TuiHost.Invoke(() =>
             {
@@ -173,7 +174,7 @@ public static class TuiApp
                 NewCoresDialog.ShowIfNeeded();
 
                 // Only started when there's something to do: a background job expands the status pane.
-                if (!migrations && !pluginUpdates)
+                if (!migrations && !pluginUpdates && !suggestions)
                 {
                     return;
                 }
@@ -185,6 +186,18 @@ public static class TuiApp
                         Program.OfferPluginMigrations(
                             message => TuiPrompts.FromBackground(() => TuiPrompts.Confirm(TuiHost.App, "Now a Plugin", message)),
                             message => TuiPrompts.FromBackground(() => Terminal.Gui.Views.MessageBox.Query(TuiHost.App, "Now a Plugin", message, "OK")),
+                            PostStatus);
+                    }
+
+                    if (suggestions)
+                    {
+                        Program.OfferPluginSuggestions(
+                            message => TuiPrompts.FromBackground(() => TuiPrompts.Confirm(TuiHost.App, "Suggested Plugin", message)),
+                            slug => TuiPrompts.FromBackground(() =>
+                            {
+                                PluginsTab.OfferFolders(slug);
+                                return true;
+                            }),
                             PostStatus);
                     }
 

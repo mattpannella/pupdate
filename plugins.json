@@ -43,6 +43,17 @@
       "links": ["https://github.com/dyreschlock/pocket-platform-images"]
     },
     {
+      "id": "arcade-rom-builder",
+      "repo": "mattpannella/pocket-plugin-rom-builder",
+      "name": "Arcade ROM Builder",
+      "author": "mattpannella",
+      "description": "Builds arcade ROMs from the MRA files shipped with arcade cores. Uses your local MAME ROM folder if you set one, and downloads anything missing from archive.org.",
+      "tags": ["arcade", "roms", "mra"],
+      "requires_input": false,
+      "phase": "after",
+      "links": []
+    },
+    {
       "id": "coinop-license",
       "repo": "mattpannella/pocket-plugin-coinop-license",
       "name": "Coin-Op License",
