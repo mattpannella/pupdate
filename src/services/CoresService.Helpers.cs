@@ -160,6 +160,17 @@ public partial class CoresService
         return convertedDisplayModes;
     }
 
+    internal static string NormalizeDataPath(string dataPath)
+    {
+        string[] parts = (dataPath ?? string.Empty).Replace('\\', '/')
+            .Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Any(part => part == ".." || part.Contains(':')))
+            return string.Empty;
+
+        return string.Join('/', parts.Where(part => part != "."));
+    }
+
     private bool CheckCrc(string filePath, ArchiveFile archiveFile)
     {
         if (!this.settingsService.Config.crc_check)
@@ -181,12 +192,12 @@ public partial class CoresService
         return false;
     }
 
-    private bool CheckLicenseMd5(DataSlot slot, string licenseSlotId, string platform)
+    private bool CheckLicenseMd5(DataSlot slot, string relativeName, string licenseSlotId, string platform)
     {
         if (slot.md5 != null && licenseSlotId != null && slot.id == licenseSlotId)
         {
             string path = Path.Combine(this.installPath, "Assets", platform);
-            string filePath = Path.Combine(path, "common", slot.filename);
+            string filePath = Path.Combine(path, "common", relativeName);
             bool exists;
             bool checksum = false;
 
