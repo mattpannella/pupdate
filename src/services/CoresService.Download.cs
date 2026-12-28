@@ -324,15 +324,18 @@ public partial class CoresService
 
                     if (instanceJson.instance.data_slots is { Length: > 0 })
                     {
-                        string dataPath = instanceJson.instance.data_path;
+                        string dataPath = NormalizeDataPath(instanceJson.instance.data_path);
 
                         foreach (DataSlot slot in instanceJson.instance.data_slots)
                         {
                             var platformId = info.metadata.platform_ids[core.license_slot_platform_id_index];
                             var fileName = Path.GetFileName(slot.filename);
-                            var filePath = Path.GetDirectoryName(slot.filename) ?? string.Empty;
+                            var relativeName = dataPath.Length > 0
+                                ? dataPath + "/" + slot.filename.Replace('\\', '/').TrimStart('/')
+                                : slot.filename;
+                            var filePath = Path.GetDirectoryName(relativeName) ?? string.Empty;
 
-                            if (!CheckLicenseMd5(slot, core.license_slot_id, platformId))
+                            if (!CheckLicenseMd5(slot, relativeName, core.license_slot_id, platformId))
                             {
                                 // Moved message to the CheckBetaMd5 method
                                 missingLicense = true;
@@ -347,12 +350,17 @@ public partial class CoresService
                                     Directory.CreateDirectory(commonPath);
 
                                 string slotDirectory = Path.Combine(commonPath, filePath);
-                                if (!Directory.Exists(slotDirectory))
-                                    Directory.CreateDirectory(slotDirectory);
                                 string slotPath = Path.Combine(slotDirectory, fileName);
+
+                                if (!Path.GetFullPath(slotPath).StartsWith(
+                                        Path.GetFullPath(commonPath) + Path.DirectorySeparatorChar))
+                                {
+                                    WriteMessage($"Skipping {slot.filename}: path is outside the common folder.");
+                                    continue;
+                                }
                                 // Resolve against the archive by priority: [platform]/[subdir]/[asset],
                                 // [subdir]/[asset], [platform]/[asset], [asset].
-                                var candidates = ArchiveService.BuildAssetCandidates(slot.filename,
+                                var candidates = ArchiveService.BuildAssetCandidates(relativeName,
                                     info.metadata.platform_ids[0]);
                                 ArchiveFile archiveFile = this.archiveService.GetArchiveFile(candidates);
 

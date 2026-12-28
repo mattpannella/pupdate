@@ -110,6 +110,152 @@ public class CoresServiceDownloadAssetsTests : IDisposable
             "the download must NOT target the core-specific archive");
     }
 
+    private List<string> Messages()
+    {
+        var messages = new List<string>();
+        ServiceHelper.CoresService.StatusUpdated += (_, e) => messages.Add(e.Message);
+        return messages;
+    }
+
+    private void SetUpCore(string dataPath, string slotFilename, string archiveFilesJson)
+    {
+        var inventoryCore = OrchestrationFixture.BuildInventoryCore(
+            CoreId, PlatformId, Version, downloadUrl: _mock.BaseUrl + "/unused.zip");
+        _fx.WriteInventory(new[] { inventoryCore }, new[] { new Platform
+        {
+            id = PlatformId, category = "Console", name = PlatformName, manufacturer = "Test", year = 1990
+        } });
+        _fx.WriteSettings();
+        PreInstallCore();
+
+        string instanceDir = Path.Combine(_fx.PocketDir, "Assets", PlatformId, CoreId);
+        Directory.CreateDirectory(instanceDir);
+        File.WriteAllText(Path.Combine(instanceDir, "game.json"),
+            $$"""
+            {
+              "instance": {
+                "magic": "APF_VER_1",
+                "data_path": "{{dataPath}}",
+                "data_slots": [ { "id": "1", "filename": "{{slotFilename}}" } ]
+              }
+            }
+            """);
+
+        _mock.Server
+            .Given(Request.Create().WithPath("/metadata/" + DefaultArchiveName).UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(
+                $$"""{ "files_count": 1, "item_last_updated": 0, "files": [ {{archiveFilesJson}} ] }"""));
+    }
+
+    [Fact]
+    public void DownloadAssets_FileUnderDataPath_IsAlreadyInstalled()
+    {
+        SetUpCore("Bangai-O (USA)/", "Bangai-O (USA).tbl", "");
+        string common = Path.Combine(_fx.PocketDir, "Assets", PlatformId, "common");
+        string gameDir = Path.Combine(common, "Bangai-O (USA)");
+        Directory.CreateDirectory(gameDir);
+        File.WriteAllText(Path.Combine(gameDir, "Bangai-O (USA).tbl"), "track table");
+
+        ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+        var messages = Messages();
+        var inventoryCore = ServiceHelper.CoresService.Cores.Single(c => c.id == CoreId);
+
+        ServiceHelper.CoresService.DownloadCoreAssets(new List<Core> { inventoryCore });
+
+        messages.Should().Contain(m => m.Contains("Already installed: Bangai-O (USA).tbl"));
+        messages.Should().NotContain(m => m.Contains("Not found"));
+        File.Exists(Path.Combine(common, "Bangai-O (USA).tbl")).Should().BeFalse();
+        _mock.Server.LogEntries.Should().NotContain(e => e.RequestMessage.AbsolutePath.StartsWith("/download/"));
+    }
+
+    [Fact]
+    public void DownloadAssets_FileUnderDataPath_DownloadsIntoDataPath()
+    {
+        SetUpCore("discs/game", "track.bin", """{ "name": "test_platform/discs/game/track.bin" }""");
+        var bytes = "TRACK"u8.ToArray();
+        _mock.Server
+            .Given(Request.Create().WithPath("/download/openFPGA-Files/test_platform/discs/game/track.bin").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody(bytes));
+
+        ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+        var inventoryCore = ServiceHelper.CoresService.Cores.Single(c => c.id == CoreId);
+
+        ServiceHelper.CoresService.DownloadCoreAssets(new List<Core> { inventoryCore });
+
+        string installed = Path.Combine(_fx.PocketDir, "Assets", PlatformId, "common", "discs", "game", "track.bin");
+        File.Exists(installed).Should().BeTrue();
+        File.ReadAllBytes(installed).Should().Equal(bytes);
+    }
+
+    [Fact]
+    public void DownloadAssets_NotFound_LeavesNoEmptyDataPathFolder()
+    {
+        SetUpCore("Missing Game/", "track.bin", "");
+
+        ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+        var inventoryCore = ServiceHelper.CoresService.Cores.Single(c => c.id == CoreId);
+
+        ServiceHelper.CoresService.DownloadCoreAssets(new List<Core> { inventoryCore });
+
+        Directory.Exists(Path.Combine(_fx.PocketDir, "Assets", PlatformId, "common", "Missing Game"))
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void DownloadAssets_FilenameOutsideCommon_IsSkipped()
+    {
+        SetUpCore("games/", "../../../../Cores/evil.bin", """{ "name": "evil.bin" }""");
+        _mock.Server
+            .Given(Request.Create().WithPath("/download/openFPGA-Files/evil.bin").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("X"u8.ToArray()));
+
+        ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+        var messages = Messages();
+        var inventoryCore = ServiceHelper.CoresService.Cores.Single(c => c.id == CoreId);
+
+        ServiceHelper.CoresService.DownloadCoreAssets(new List<Core> { inventoryCore });
+
+        messages.Should().Contain(m => m.Contains("outside the common folder"));
+        Directory.GetFiles(_fx.Root, "evil.bin", SearchOption.AllDirectories).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DownloadAssets_LicenseUnderDataPath_IsFound()
+    {
+        const string licenseMd5 = "d41d8cd98f00b204e9800998ecf8427e";
+        SetUpCore("lic/", "beta.bin", "");
+        string instance = Path.Combine(_fx.PocketDir, "Assets", PlatformId, CoreId, "game.json");
+        File.WriteAllText(instance, File.ReadAllText(instance)
+            .Replace("\"filename\": \"beta.bin\"", $"\"filename\": \"beta.bin\", \"md5\": \"{licenseMd5}\""));
+        string licenseDir = Path.Combine(_fx.PocketDir, "Assets", PlatformId, "common", "lic");
+        Directory.CreateDirectory(licenseDir);
+        File.WriteAllBytes(Path.Combine(licenseDir, "beta.bin"), Array.Empty<byte>());
+
+        ServiceHelper.Initialize(_fx.PocketDir, _fx.SettingsDir);
+        var messages = Messages();
+        var inventoryCore = ServiceHelper.CoresService.Cores.Single(c => c.id == CoreId);
+        inventoryCore.license_slot_id = "1";
+
+        ServiceHelper.CoresService.DownloadCoreAssets(new List<Core> { inventoryCore });
+
+        messages.Should().NotContain(m => m.Contains("License not found") || m.Contains("License checksum"));
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("Bangai-O (USA)/", "Bangai-O (USA)")]
+    [InlineData("/a//b/", "a/b")]
+    [InlineData("a\\b", "a/b")]
+    [InlineData("./a", "a")]
+    [InlineData("../outside", "")]
+    [InlineData("a/../../b", "")]
+    [InlineData("C:/x", "")]
+    public void NormalizeDataPath_KeepsPathsInsideCommon(string dataPath, string expected)
+    {
+        CoresService.NormalizeDataPath(dataPath).Should().Be(expected);
+    }
+
     private void PreInstallCore()
     {
         string coreDir = Path.Combine(_fx.PocketDir, "Cores", CoreId);
