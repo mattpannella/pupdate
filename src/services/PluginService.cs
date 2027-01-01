@@ -15,6 +15,7 @@ public class PluginService : Base, IPluginService
 {
     public const int SUPPORTED_RUNTIME_VERSION = 2;
     private const int PATHS_RUNTIME_VERSION = 2;
+    private const int MAX_HTTP_RESPONSE_BYTES = 100 * 1024 * 1024;
 
     private const string WASM_FILE = "plugin.wasm";
     private const string MANIFEST_FILE = "plugin.json";
@@ -485,9 +486,13 @@ public class PluginService : Base, IPluginService
             foreach (var allowed in descriptor.AllowedHosts)
                 manifest.AllowedHosts.Add(allowed);
 
+            manifest.MemoryOptions ??= new MemoryOptions();
+            manifest.MemoryOptions.MaxHttpResponseBytes = MAX_HTTP_RESPONSE_BYTES;
+
             manifest.Config ??= new Dictionary<string, string>();
             manifest.Config["locale"] = GetLocale();
             manifest.Config["runtime_version"] = SUPPORTED_RUNTIME_VERSION.ToString(CultureInfo.InvariantCulture);
+            manifest.Config["max_http_response_bytes"] = MAX_HTTP_RESPONSE_BYTES.ToString(CultureInfo.InvariantCulture);
 
             openUrl = new HostFunction(
                 "open_url",
